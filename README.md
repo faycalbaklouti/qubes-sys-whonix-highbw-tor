@@ -24,7 +24,28 @@ Measured on bare-metal Qubes OS 4.3.2 (`Xen 4.19.5`, `kernel 6.18.51-1.qubes.fc4
 | Clearnet `rsync` over SSH (`-j 1` vs `-j 16`, 64x1 MiB) | `aes128-gcm`, `--whole-file` | `27.15` -> **`36.35 Mbps`** | 1 -> 16 | `10.6s` -> `6.1s` gw CPU | `0` |
 | Clearnet `rclone-tor-iso` HTTP `w=16` (`127.0.0.1:9050` vs direct `$GW:9149`) | 128 MiB SHA-256 verified | `22.38` -> **`31.45 Mbps`** | 16 | `22.7s` -> **`10.4s` ws CPU (-54%)** | `0` |
 
-Full raw JSON logs are in [`benchmarks/bare-metal-qubes-4.3.2/`](benchmarks/bare-metal-qubes-4.3.2/), [`benchmarks/speed-breakthrough-lab/results.json`](benchmarks/speed-breakthrough-lab/results.json), and [`benchmarks/speed-breakthrough-lab/stock-tor-1g.json`](benchmarks/speed-breakthrough-lab/stock-tor-1g.json), and the per-VM CPU & crypto analysis is in [`docs/cpu-and-crypto-overhead.md`](docs/cpu-and-crypto-overhead.md).
+Full raw JSON logs are in [`benchmarks/bare-metal-qubes-4.3.2/`](benchmarks/bare-metal-qubes-4.3.2/) (including [`clean_sys_whonix_max.json`](benchmarks/bare-metal-qubes-4.3.2/clean_sys_whonix_max.json)), [`benchmarks/speed-breakthrough-lab/results.json`](benchmarks/speed-breakthrough-lab/results.json), and [`benchmarks/speed-breakthrough-lab/stock-tor-1g.json`](benchmarks/speed-breakthrough-lab/stock-tor-1g.json), and the per-VM CPU & crypto analysis is in [`docs/cpu-and-crypto-overhead.md`](docs/cpu-and-crypto-overhead.md).
+
+## Clean, Unmodified `sys-whonix` Max Bandwidth (Bare-Metal Qubes OS 4.3.2, Zero Gateway Changes)
+
+To measure the maximum bandwidth achievable on a **100% clean, untouched stock `sys-whonix`** (`memory=500`, `maxmem=4000`, `vcpus=2`, stock `nf_conntrack_max=3584`, stock `udp_timeout=30`, stock `MaxClientCircuitsPending=32`, stock `ConfluxEnabled=auto`, stock `Tor 0.4.9.11`, zero edits to `dom0`, `sys-whonix`, or `anon-whonix`), we ran [`tools/fast-tor-get.go`](tools/fast-tor-get.go) (`--handshake-gate 3`, `--pipeline 2`, `2–4 MiB` adaptive chunks, SHA-256 verified) on bare-metal Qubes OS 4.3.2 (`Xen 4.19.5`, `KSM=0`, Intel Xeon E-2274G @ 4.00 GHz, direct `sys-firewall` clearnet reference: `3,273.98 Mbps` / `390.29 MiB/s`):
+
+| Untouched Clean `sys-whonix` Test (zero config changes on gateway/workstation) | Size | Wall | End-to-End | 1s Peak | Tor CPU (1c) | `ct` / `3584` | Warnings / Leaks |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Stock `127.0.0.1:9050` (`systemd-socket-proxyd`), `w=16` | `256 MiB` | `10.36s` | **`207.35 Mbps`** | `331.64 Mbps` | `36.2%` | `134/3584` | `0` warns |
+| Direct `$GW:9050`, `w=1` (single Conflux circuit) | `128 MiB` | `62.29s` | `17.24 Mbps` | `27.59 Mbps` | `13.9%` | `74/3584` | `0` warns |
+| Direct `$GW:9050`, `w=4` | `256 MiB` | `36.19s` | `59.33 Mbps` | `102.61 Mbps` | `32.4%` | `24/3584` | `0` warns |
+| Direct `$GW:9050`, `w=8` | `256 MiB` | `20.33s` | `105.63 Mbps` | `169.73 Mbps` | `33.1%` | `36/3584` | `0` warns |
+| Direct `$GW:9050`, `w=12` | `256 MiB` | `14.38s` | `149.33 Mbps` | `267.37 Mbps` | `30.4%` | `49/3584` | `0` warns |
+| Direct `$GW:9050`, `w=16` | `512 MiB` | `18.28s` | **`235.00 Mbps`** | `368.91 Mbps` | `40.5%` | `46/3584` | `0` warns |
+| **Direct `$GW:9050`, `w=24` (clean `sys-whonix` peak)** | **`512 MiB`** | **`17.12s`** | **`250.87 Mbps`** (`29.91 MiB/s`) | **`409.43 Mbps`** | **`41.3%`** | **`71/3584`** | **`0` warns, `0` leaks** |
+| Direct `$GW:9050`, `w=32` (past Conflux sweet spot) | `256 MiB` | `10.53s` | `203.95 Mbps` | `362.93 Mbps` | `45.0%` | `109/3584` | `0` warns |
+| 6-Hop HS-to-HS (1 HS backend), `w=16` | `128 MiB` | `22.31s` | **`48.12 Mbps`** | `95.67 Mbps` | `38.7%` | `71/3584` | `0` warns |
+| **6-Hop HS-to-HS (8-Backend Multi-HS), `w=24`** | **`256 MiB`** | **`24.97s`** | **`85.99 Mbps`** | **`188.00 Mbps`** | **`40.9%`** | **`103/3584`** | **`0` warns, `0` leaks** |
+| *Same bare-metal Qubes host with 2x Split-Guard stock Tor (same 2 natural guards, ZERO extra guards), `w=36`, 1 GiB* | `1 GiB` | `30.23s` | **`284.15 Mbps`** (`33.87 MiB/s`) | **`453.84 Mbps`** | `0.50` cores | — | `0` leaks |
+| *Same bare-metal Qubes host with 2x Split-Guard stock Tor, 6-Hop 8-Backend Multi-HS, `w=48`* | `256 MiB` | `16.74s` | **`128.28 Mbps`** (`15.29 MiB/s`) | **`242.37 Mbps`** | `0.55` cores | — | `0` leaks (+49% vs clean) |
+
+Why clean, untouched `sys-whonix` reaches **251 Mbps sustained (`409 Mbps` peak)** with **zero** conntrack/Tor errors: stock Tor `0.4.9.11` runs `ConfluxEnabled auto`, whose guard-exclusion logic automatically spans both Primary Guards; keeping dials gated at `--handshake-gate 3` avoids `#40547` freezes; using `socks5h` ATYP=0x03 keeps UDP `:5300` at zero; and reusing HTTP/1.1 pipelined connections keeps conntrack under `135/3584`. Raw data: [`benchmarks/bare-metal-qubes-4.3.2/clean_sys_whonix_max.json`](benchmarks/bare-metal-qubes-4.3.2/clean_sys_whonix_max.json).
 
 ## Pushing Even Higher — With ZERO Tor Code Modifications (`301–416 Mbps` Zero Extra Guards, `171 Mbps` 6-Hop HS, `616 Mbps / 1.22 Gbps` Peak Opt-In)
 
