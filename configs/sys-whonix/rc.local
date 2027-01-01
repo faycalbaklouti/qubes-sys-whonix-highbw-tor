@@ -1,0 +1,27 @@
+#!/bin/bash
+# /rw/config/rc.local (inside sys-whonix AppVM)
+#
+# In Qubes AppVMs, qubes-bind-dirs.service runs AFTER systemd-modules-load,
+# systemd-sysctl, and whonix-firewall. Therefore, /etc/sysctl.d/50_user.conf
+# and /etc/whonix_firewall.d/50_user.conf placed via qubes-bind-dirs do NOT
+# take effect at cold boot.
+#
+# To persist sysctl and firewall tuning inside sys-whonix without modifying
+# the whonix-gateway TemplateVM, store the files under /rw/config/highbw/
+# and apply them from /rw/config/rc.local (this file). Note that
+# /usr/local/etc/torrc.d/50_user.conf already persists natively via /rw/usrlocal.
+
+set -euo pipefail
+
+modprobe nf_conntrack 2>/dev/null || true
+modprobe tcp_bbr 2>/dev/null || true
+
+if [ -f /rw/config/highbw/sysctl.conf ]; then
+  cp -f /rw/config/highbw/sysctl.conf /etc/sysctl.d/50_user.conf
+  sysctl -p /etc/sysctl.d/50_user.conf >/dev/null
+fi
+
+if [ -f /rw/config/highbw/whonix_firewall.conf ]; then
+  cp -f /rw/config/highbw/whonix_firewall.conf /etc/whonix_firewall.d/50_user.conf
+  whonix_firewall >/dev/null
+fi

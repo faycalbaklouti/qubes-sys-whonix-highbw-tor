@@ -6,12 +6,18 @@ lftp, etc.) and forwards each connection upstream to sys-whonix Tor with unique
 RFC 1929 username/password credentials so Tor's IsolateSOCKSAuth places each
 concurrent stream (or each pool slot) on an independent Tor circuit.
 
-Modes:
-  per-conn  Every incoming TCP connection receives a fresh unique user:pw.
-  pool      Round-robin across N sticky user:pw slots (with a per-run random
-            password nonce). Ideal with sys-whonix port 9150 or 9149
-            (KeepAliveIsolateSOCKSAuth) for multi-file or chunked transfers so
-            up to N circuits are built once and reused in parallel.
+Key features verified on bare-metal Qubes OS 4.3.2 (Whonix 18 / Tor 0.4.9.11):
+  --max-concurrent-dials N  Gates ONLY the upstream SOCKS5 CONNECT handshake to
+                            at most N concurrent dials per upstream port while
+                            allowing all established streams (100+) to transfer
+                            simultaneously. Prevents unmodified Tor from hitting
+                            the O(N_exits * K_pending * N_circuits) 100%-CPU
+                            freeze in choose_good_exit_server_general()
+                            (upstream tpo/core/tor#40547).
+  --upstream H:P1,H:P2,...  Round-robin across multiple Tor SocksPorts (for
+                            multi-instance Tor across multiple vCPUs).
+  --mode per-conn | pool    Unique user:pw per TCP connection, or round-robin
+                            across N sticky user:pw slots with per-run nonce.
 """
 
 import argparse
@@ -21,7 +27,6 @@ import secrets
 import signal
 import socket
 import subprocess
-import sys
 
 
 def detect_qubes_gateway() -> str:
@@ -57,13 +62,13 @@ class CredAllocator:
         self.run_nonce = secrets.token_hex(6)
         self._seq = 0
 
-    def next_creds(self) -> tuple[str, str]:
+    def next_slot(self) -> tuple[int, str, str]:
         idx = self._seq
         self._seq += 1
         if self.mode == "pool":
             slot = idx % self.pool_size
-            return f"{self.prefix}-s{slot}", f"{self.run_nonce}-{slot}"
-        return f"{self.prefix}-c{idx}", secrets.token_hex(8)
+            return slot, f"{self.prefix}-s{slot}", f"{self.run_nonce}-{slot}"
+        return idx, f"{self.prefix}-c{idx}", secrets.token_hex(8)
 
 
 async def relay_one_direction(
@@ -104,15 +109,17 @@ async def safe_close_writer(writer: asyncio.StreamWriter | None) -> None:
 class SocksMuxServer:
     def __init__(
         self,
-        upstream_host: str,
-        upstream_port: int,
+        upstreams: list[tuple[str, int]],
         creds: CredAllocator,
         buf_size: int,
         connect_timeout: float,
         half_close_timeout: float,
+        max_concurrent_dials: int,
     ) -> None:
-        self.upstream_host = upstream_host
-        self.upstream_port = upstream_port
+        self.upstreams = upstreams
+        self.dial_sems = [
+            asyncio.Semaphore(max(1, max_concurrent_dials)) for _ in upstreams
+        ]
         self.creds = creds
         self.buf_size = buf_size
         self.connect_timeout = connect_timeout
@@ -189,42 +196,46 @@ class SocksMuxServer:
                 return
             port_raw = await asyncio.wait_for(c_reader.readexactly(2), timeout=15.0)
 
-            # 3. Upstream connection to sys-whonix Tor with isolated RFC 1929 auth
-            user, pw = self.creds.next_creds()
-            u_reader, u_writer = await asyncio.wait_for(
-                asyncio.open_connection(self.upstream_host, self.upstream_port),
-                timeout=self.connect_timeout,
-            )
-            self._tune_socket(u_writer)
+            # 3. Upstream SOCKS5 CONNECT gated by per-upstream handshake semaphore
+            #    so stock Tor never sees >N streams simultaneously in CIRCUIT_WAIT.
+            slot, user, pw = self.creds.next_slot()
+            u_idx = slot % len(self.upstreams)
+            u_host, u_port = self.upstreams[u_idx]
 
-            u_writer.write(b"\x05\x01\x02")
-            await u_writer.drain()
-            u_meth = await asyncio.wait_for(u_reader.readexactly(2), timeout=self.connect_timeout)
-            if u_meth != b"\x05\x02":
-                raise RuntimeError(f"upstream rejected RFC1929 auth: {u_meth!r}")
+            async with self.dial_sems[u_idx]:
+                u_reader, u_writer = await asyncio.wait_for(
+                    asyncio.open_connection(u_host, u_port),
+                    timeout=self.connect_timeout,
+                )
+                self._tune_socket(u_writer)
 
-            ub, pb = user.encode("ascii"), pw.encode("ascii")
-            u_writer.write(bytes([0x01, len(ub)]) + ub + bytes([len(pb)]) + pb)
-            await u_writer.drain()
-            u_auth = await asyncio.wait_for(u_reader.readexactly(2), timeout=self.connect_timeout)
-            if u_auth[1] != 0x00:
-                raise RuntimeError(f"upstream auth failed: {u_auth!r}")
+                u_writer.write(b"\x05\x01\x02")
+                await u_writer.drain()
+                u_meth = await asyncio.wait_for(u_reader.readexactly(2), timeout=self.connect_timeout)
+                if u_meth != b"\x05\x02":
+                    raise RuntimeError(f"upstream rejected RFC1929 auth: {u_meth!r}")
 
-            # Forward exact CONNECT request (preserving ATYP=3 domain / .onion)
-            u_writer.write(req_hdr + addr_raw + port_raw)
-            await u_writer.drain()
+                ub, pb = user.encode("ascii"), pw.encode("ascii")
+                u_writer.write(bytes([0x01, len(ub)]) + ub + bytes([len(pb)]) + pb)
+                await u_writer.drain()
+                u_auth = await asyncio.wait_for(u_reader.readexactly(2), timeout=self.connect_timeout)
+                if u_auth[1] != 0x00:
+                    raise RuntimeError(f"upstream auth failed: {u_auth!r}")
 
-            u_rep = await asyncio.wait_for(u_reader.readexactly(4), timeout=self.connect_timeout)
-            rep_atyp = u_rep[3]
-            if rep_atyp == 0x01:
-                rep_tail = await asyncio.wait_for(u_reader.readexactly(6), timeout=self.connect_timeout)
-            elif rep_atyp == 0x03:
-                rlen = await asyncio.wait_for(u_reader.readexactly(1), timeout=self.connect_timeout)
-                rep_tail = rlen + await asyncio.wait_for(u_reader.readexactly(rlen[0] + 2), timeout=self.connect_timeout)
-            elif rep_atyp == 0x04:
-                rep_tail = await asyncio.wait_for(u_reader.readexactly(18), timeout=self.connect_timeout)
-            else:
-                raise RuntimeError(f"invalid upstream reply atyp={rep_atyp}")
+                u_writer.write(req_hdr + addr_raw + port_raw)
+                await u_writer.drain()
+
+                u_rep = await asyncio.wait_for(u_reader.readexactly(4), timeout=self.connect_timeout)
+                rep_atyp = u_rep[3]
+                if rep_atyp == 0x01:
+                    rep_tail = await asyncio.wait_for(u_reader.readexactly(6), timeout=self.connect_timeout)
+                elif rep_atyp == 0x03:
+                    rlen = await asyncio.wait_for(u_reader.readexactly(1), timeout=self.connect_timeout)
+                    rep_tail = rlen + await asyncio.wait_for(u_reader.readexactly(rlen[0] + 2), timeout=self.connect_timeout)
+                elif rep_atyp == 0x04:
+                    rep_tail = await asyncio.wait_for(u_reader.readexactly(18), timeout=self.connect_timeout)
+                else:
+                    raise RuntimeError(f"invalid upstream reply atyp={rep_atyp}")
 
             c_writer.write(u_rep + rep_tail)
             await c_writer.drain()
@@ -232,12 +243,11 @@ class SocksMuxServer:
                 self.failed += 1
                 return
 
-            # 4. Bidirectional relay with bounded half-close cleanup so a silent
-            #    peer cannot retain sockets/tasks forever after the other closes.
+            # 4. Bidirectional relay (all established connections run concurrently!)
             t1 = asyncio.create_task(relay_one_direction(c_reader, u_writer, self.buf_size, self.bytes_io, 0))
             t2 = asyncio.create_task(relay_one_direction(u_reader, c_writer, self.buf_size, self.bytes_io, 1))
             relays = [t1, t2]
-            done, pending = await asyncio.wait(relays, return_when=asyncio.FIRST_COMPLETED)
+            _, pending = await asyncio.wait(relays, return_when=asyncio.FIRST_COMPLETED)
             if pending:
                 _, still_pending = await asyncio.wait(pending, timeout=self.half_close_timeout)
                 for p in still_pending:
@@ -266,29 +276,45 @@ class SocksMuxServer:
             await asyncio.gather(safe_close_writer(u_writer), safe_close_writer(c_writer))
 
 
+def parse_upstreams(raw: str, mode: str) -> list[tuple[str, int]]:
+    default_port = 9150 if mode == "pool" else 9050
+    if not raw:
+        return [(detect_qubes_gateway(), default_port)]
+    out: list[tuple[str, int]] = []
+    last_host = ""
+    for item in raw.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if ":" in item:
+            h, p_s = item.rsplit(":", 1)
+            last_host = h
+            out.append((h, int(p_s)))
+        elif item.isdigit() and last_host:
+            out.append((last_host, int(item)))
+        else:
+            last_host = item
+            out.append((item, default_port))
+    return out or [(detect_qubes_gateway(), default_port)]
+
+
 async def run_server(args: argparse.Namespace) -> None:
     raise_nofile(65536)
     l_host, l_port_s = args.listen.rsplit(":", 1)
     l_port = int(l_port_s)
-    if args.upstream:
-        if ":" in args.upstream:
-            u_host, u_port_s = args.upstream.rsplit(":", 1)
-            u_port = int(u_port_s)
-        else:
-            u_host, u_port = args.upstream, 9150 if args.mode == "pool" else 9050
-    else:
-        u_host = detect_qubes_gateway()
-        u_port = 9150 if args.mode == "pool" else 9050
+    upstreams = parse_upstreams(args.upstream, args.mode)
 
     creds = CredAllocator(args.mode, args.pool_size, args.prefix)
     mux = SocksMuxServer(
-        u_host, u_port, creds, args.buffer_kb * 1024,
+        upstreams, creds, args.buffer_kb * 1024,
         args.connect_timeout, args.half_close_timeout,
+        args.max_concurrent_dials,
     )
     server = await asyncio.start_server(mux.spawn_client, l_host, l_port, backlog=4096)
+    up_str = ",".join(f"{h}:{p}" for h, p in upstreams)
     print(
-        f"tor-socks-mux listening on {l_host}:{l_port} -> {u_host}:{u_port} "
-        f"(mode={args.mode}, pool_size={args.pool_size}, buf={args.buffer_kb}KiB)",
+        f"tor-socks-mux listening on {l_host}:{l_port} -> {up_str} "
+        f"(mode={args.mode}, pool_size={args.pool_size}, dial_gate={args.max_concurrent_dials}, buf={args.buffer_kb}KiB)",
         flush=True,
     )
 
@@ -318,6 +344,8 @@ async def run_server(args: argparse.Namespace) -> None:
         await stop.wait()
     finally:
         server.close()
+        if hasattr(server, "close_clients"):
+            server.close_clients()
         if stats_task:
             stats_task.cancel()
             await asyncio.gather(stats_task, return_exceptions=True)
@@ -331,9 +359,10 @@ async def run_server(args: argparse.Namespace) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Local SOCKS5 stream-isolating proxy for Tor/sys-whonix")
     ap.add_argument("--listen", default="127.0.0.1:9155", help="Local listen host:port (default: 127.0.0.1:9155)")
-    ap.add_argument("--upstream", default="", help="Upstream Tor SocksPort host:port (default: auto-detect Qubes /qubes-gateway)")
+    ap.add_argument("--upstream", default="", help="Upstream Tor SocksPort(s), comma-separated (default: auto-detect Qubes /qubes-gateway)")
     ap.add_argument("--mode", choices=["per-conn", "pool"], default="per-conn", help="Isolation mode (default: per-conn)")
     ap.add_argument("--pool-size", type=int, default=32, help="Number of circuits in pool mode (default: 32)")
+    ap.add_argument("--max-concurrent-dials", type=int, default=4, help="Max simultaneous upstream SOCKS5 CONNECT handshakes per port (default: 4; prevents Tor #40547 CPU freeze)")
     ap.add_argument("--prefix", default="hbw", help="SOCKS5 username prefix (default: hbw)")
     ap.add_argument("--buffer-kb", type=int, default=256, help="Copy buffer size in KiB (default: 256)")
     ap.add_argument("--connect-timeout", type=float, default=60.0, help="Upstream connect/circuit timeout in seconds")

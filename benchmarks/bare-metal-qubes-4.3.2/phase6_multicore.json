@@ -1,0 +1,86 @@
+[
+  {
+    "label": "WORKAROUND A: 1x STOCK TOR (:9050) + handshake_gate=4, w=100, 256MiB Clearnet",
+    "line": "MC_OK ports=1 workers=100/100 gate=4 exits=85 warm=17.97s xfer=9.15s steady=27.99MiB/s (234.79Mbps) e2e=79.20Mbps retries=0 mb=256",
+    "wall_s": 27.56,
+    "all_tor_cpu_s": 13.31,
+    "tor_cores_used": 0.48,
+    "xl_cpu_s": {
+      "Domain-0": 21.6,
+      "sys-net": 3.4,
+      "sys-firewall": 3.2,
+      "sys-whonix": 20.0,
+      "anon-whonix": 8.4
+    }
+  },
+  {
+    "label": "WORKAROUND B1: 4x STOCK TOR (4 cores, same guards) + gate=4, w=64, 256MiB Clearnet",
+    "line": "MC_OK ports=4 workers=64/64 gate=4 exits=56 warm=6.11s xfer=19.40s steady=13.19MiB/s (110.67Mbps) e2e=84.16Mbps retries=0 mb=256",
+    "wall_s": 25.98,
+    "all_tor_cpu_s": 9.89,
+    "tor_cores_used": 0.38,
+    "xl_cpu_s": {
+      "Domain-0": 27.5,
+      "sys-net": 4.3,
+      "sys-firewall": 4.0,
+      "sys-whonix": 14.9,
+      "anon-whonix": 6.6
+    }
+  },
+  {
+    "label": "WORKAROUND B2: 4x STOCK TOR (4 cores, same guards) + gate=4, w=100, 256MiB Clearnet",
+    "line": "MC_OK ports=4 workers=100/100 gate=4 exits=80 warm=6.93s xfer=64.13s steady=3.99MiB/s (33.49Mbps) e2e=30.22Mbps retries=1 mb=256",
+    "wall_s": 71.45,
+    "all_tor_cpu_s": 23.65,
+    "tor_cores_used": 0.33,
+    "xl_cpu_s": {
+      "Domain-0": 78.6,
+      "sys-net": 10.1,
+      "sys-firewall": 10.0,
+      "sys-whonix": 44.9,
+      "anon-whonix": 33.3
+    }
+  },
+  {
+    "label": "WORKAROUND C: 4x STOCK TOR (4 cores, same guards) + gate=4, w=32, 128MiB HS-TO-HS",
+    "line": "MC_OK ports=4 workers=32/32 gate=4 exits=1 warm=34.42s xfer=24.43s steady=5.24MiB/s (43.94Mbps) e2e=18.24Mbps retries=0 mb=128",
+    "wall_s": 59.31,
+    "all_tor_cpu_s": 13.22,
+    "tor_cores_used": 0.22,
+    "xl_cpu_s": {
+      "Domain-0": 62.3,
+      "sys-net": 6.1,
+      "sys-firewall": 5.6,
+      "sys-whonix": 21.4,
+      "anon-whonix": 11.0
+    }
+  },
+  {
+    "label": "PEAK D1: 4x PATCHED TOR (4 cores, same guards) gate=32, w=64, 256MiB Clearnet",
+    "line": "MC_OK ports=4 workers=64/64 gate=32 exits=59 warm=3.84s xfer=19.75s steady=12.96MiB/s (108.71Mbps) e2e=91.04Mbps retries=0 mb=256",
+    "wall_s": 24.24,
+    "all_tor_cpu_s": 11.76,
+    "tor_cores_used": 0.49,
+    "xl_cpu_s": {
+      "Domain-0": 26.5,
+      "sys-net": 4.4,
+      "sys-firewall": 4.3,
+      "sys-whonix": 17.1,
+      "anon-whonix": 8.1
+    }
+  },
+  {
+    "label": "PEAK D2: 4x PATCHED TOR (4 cores, same guards) gate=32, w=100, 512MiB Clearnet",
+    "line": "MC_OK ports=4 workers=55/100 gate=32 exits=48 warm=75.67s xfer=18.81s steady=27.23MiB/s (228.38Mbps) e2e=45.46Mbps retries=0 mb=512",
+    "wall_s": 94.94,
+    "all_tor_cpu_s": 83.35,
+    "tor_cores_used": 0.88,
+    "xl_cpu_s": {
+      "Domain-0": 88.9,
+      "sys-net": 7.2,
+      "sys-firewall": 6.9,
+      "sys-whonix": 83.1,
+      "anon-whonix": 13.3
+    }
+  }
+]

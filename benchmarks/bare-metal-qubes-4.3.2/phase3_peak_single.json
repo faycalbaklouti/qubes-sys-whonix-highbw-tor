@@ -1,0 +1,224 @@
+[
+  {
+    "label": "CLEARNET Conflux=auto w=16 (stagger 60ms)",
+    "line": "SUSTAINED workers=16/16 unique_exits=16 warm=1.41s xfer=7.82s steady_rate=16.36MiB/s (137.25Mbps) e2e_rate=116.32Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 9.65,
+      "xl_cpu_s": {
+        "Domain-0": 6.3,
+        "sys-net": 2.6,
+        "sys-firewall": 2.4,
+        "sys-whonix": 6.7,
+        "anon-whonix": 4.5
+      },
+      "tor_main_cpu_s": 2.38,
+      "tor_worker_cpu_s": 0.0,
+      "tor_main_pct_1core": 24.7,
+      "gw_softirq_s": 1.26,
+      "tor_rss_mib": 73.5,
+      "ct": "19/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "CLEARNET Conflux=auto w=24 (stagger 60ms)",
+    "line": "SUSTAINED workers=24/24 unique_exits=24 warm=2.78s xfer=8.24s steady_rate=15.53MiB/s (130.24Mbps) e2e_rate=97.37Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 11.56,
+      "xl_cpu_s": {
+        "Domain-0": 5.2,
+        "sys-net": 2.9,
+        "sys-firewall": 2.7,
+        "sys-whonix": 9.0,
+        "anon-whonix": 5.9
+      },
+      "tor_main_cpu_s": 3.48,
+      "tor_worker_cpu_s": 0.0,
+      "tor_main_pct_1core": 30.1,
+      "gw_softirq_s": 1.59,
+      "tor_rss_mib": 73.5,
+      "ct": "43/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "CLEARNET Conflux=auto w=32 (stagger 60ms)",
+    "line": "SUSTAINED workers=0/32 unique_exits=0 warm=100.01s xfer=0.00s steady_rate=0.00MiB/s (0.00Mbps) e2e_rate=0.00Mbps retries=0 bytes=0",
+    "telemetry": {
+      "wall_s": 100.41,
+      "xl_cpu_s": {
+        "Domain-0": 24.5,
+        "sys-net": 0.2,
+        "sys-firewall": 0.2,
+        "sys-whonix": 100.9,
+        "anon-whonix": 1.0
+      },
+      "tor_main_cpu_s": 100.12,
+      "tor_worker_cpu_s": 0.0,
+      "tor_main_pct_1core": 99.7,
+      "gw_softirq_s": 0.05,
+      "tor_rss_mib": 73.5,
+      "ct": "73/65536"
+    },
+    "tor_log": [
+      "Jan 01 08:35:55.000 [notice] Your network connection speed appears to have changed. Resetting timeout to 60000ms after 18 timeouts and 577 buildtimes."
+    ]
+  },
+  {
+    "label": "CLEARNET Conflux=0 w=16 (stagger 60ms)",
+    "line": "SUSTAINED workers=16/16 unique_exits=16 warm=57.00s xfer=3.90s steady_rate=32.84MiB/s (275.49Mbps) e2e_rate=17.63Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 61.29,
+      "xl_cpu_s": {
+        "Domain-0": 15.2,
+        "sys-net": 1.7,
+        "sys-firewall": 1.7,
+        "sys-whonix": 61.8,
+        "anon-whonix": 2.8
+      },
+      "tor_main_cpu_s": 58.04,
+      "tor_worker_cpu_s": 0.0,
+      "tor_main_pct_1core": 94.7,
+      "gw_softirq_s": 0.9,
+      "tor_rss_mib": 73.5,
+      "ct": "69/65536"
+    },
+    "tor_log": [
+      "Jan 01 08:37:09.000 [notice] You configured a non-loopback address '10.137.0.6:9228' for HTTP TunnelPort. This allows everybody on your local network to use your machine as a proxy. Make sure this is what you wanted.",
+      "Jan 01 08:37:09.000 [notice] You configured a non-loopback address '10.137.0.6:9229' for HTTP TunnelPort. This allows everybody on your local network to use your machine as a proxy. Make sure this is what you wanted.",
+      "Jan 01 08:37:09.000 [notice] Tor 0.4.9.11 opening log file."
+    ]
+  },
+  {
+    "label": "CLEARNET Conflux=0 w=24 (stagger 60ms)",
+    "line": "SUSTAINED workers=24/24 unique_exits=23 warm=2.87s xfer=9.75s steady_rate=13.13MiB/s (110.11Mbps) e2e_rate=85.06Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 12.99,
+      "xl_cpu_s": {
+        "Domain-0": 7.9,
+        "sys-net": 2.8,
+        "sys-firewall": 2.5,
+        "sys-whonix": 7.2,
+        "anon-whonix": 5.0
+      },
+      "tor_main_cpu_s": 2.65,
+      "tor_worker_cpu_s": 0.0,
+      "tor_main_pct_1core": 20.4,
+      "gw_softirq_s": 1.44,
+      "tor_rss_mib": 73.5,
+      "ct": "93/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "CLEARNET Conflux=0 w=32 (stagger 60ms)",
+    "line": "SUSTAINED workers=32/32 unique_exits=29 warm=56.90s xfer=11.22s steady_rate=11.41MiB/s (95.71Mbps) e2e_rate=15.76Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 68.58,
+      "xl_cpu_s": {
+        "Domain-0": 21.1,
+        "sys-net": 3.2,
+        "sys-firewall": 3.1,
+        "sys-whonix": 42.5,
+        "anon-whonix": 9.3
+      },
+      "tor_main_cpu_s": 34.63,
+      "tor_worker_cpu_s": 0.0,
+      "tor_main_pct_1core": 50.5,
+      "gw_softirq_s": 2.29,
+      "tor_rss_mib": 73.5,
+      "ct": "83/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "CLEARNET Conflux=0 w=48 (stagger 60ms)",
+    "line": "SUSTAINED workers=0/48 unique_exits=0 warm=103.62s xfer=0.00s steady_rate=0.00MiB/s (0.00Mbps) e2e_rate=0.00Mbps retries=0 bytes=0",
+    "telemetry": {
+      "wall_s": 103.94,
+      "xl_cpu_s": {
+        "Domain-0": 26.6,
+        "sys-net": 0.3,
+        "sys-firewall": 0.2,
+        "sys-whonix": 104.5,
+        "anon-whonix": 1.0
+      },
+      "tor_main_cpu_s": 103.55,
+      "tor_worker_cpu_s": 0.0,
+      "tor_main_pct_1core": 99.6,
+      "gw_softirq_s": 0.06,
+      "tor_rss_mib": 73.5,
+      "ct": "133/65536"
+    },
+    "tor_log": [
+      "Jan 01 08:40:23.000 [notice] Your network connection speed appears to have changed. Resetting timeout to 60000ms after 18 timeouts and 110 buildtimes."
+    ]
+  },
+  {
+    "label": "HS-TO-HS w=16 (stagger 100ms, 2MiB chunks)",
+    "line": "SUSTAINED workers=11/16 unique_exits=1 warm=88.77s xfer=40.22s steady_rate=3.18MiB/s (26.70Mbps) e2e_rate=8.32Mbps retries=1 bytes=134217728",
+    "telemetry": {
+      "wall_s": 129.43,
+      "xl_cpu_s": {
+        "Domain-0": 52.6,
+        "sys-net": 6.4,
+        "sys-firewall": 6.2,
+        "sys-whonix": 81.1,
+        "anon-whonix": 10.6
+      },
+      "tor_main_cpu_s": 71.2,
+      "tor_worker_cpu_s": 0.0,
+      "tor_main_pct_1core": 55.0,
+      "gw_softirq_s": 2.53,
+      "tor_rss_mib": 73.5,
+      "ct": "25/65536"
+    },
+    "tor_log": [
+      "Jan 01 08:41:44.000 [notice] You configured a non-loopback address '10.137.0.6:9228' for HTTP TunnelPort. This allows everybody on your local network to use your machine as a proxy. Make sure this is what you wanted.",
+      "Jan 01 08:41:44.000 [notice] You configured a non-loopback address '10.137.0.6:9229' for HTTP TunnelPort. This allows everybody on your local network to use your machine as a proxy. Make sure this is what you wanted.",
+      "Jan 01 08:41:44.000 [notice] Tor 0.4.9.11 opening log file."
+    ]
+  },
+  {
+    "label": "HS-TO-HS w=24 (stagger 100ms, 2MiB chunks)",
+    "line": "SUSTAINED workers=24/24 unique_exits=1 warm=13.24s xfer=91.51s steady_rate=1.40MiB/s (11.73Mbps) e2e_rate=10.25Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 105.13,
+      "xl_cpu_s": {
+        "Domain-0": 56.0,
+        "sys-net": 10.6,
+        "sys-firewall": 10.1,
+        "sys-whonix": 36.3,
+        "anon-whonix": 29.3
+      },
+      "tor_main_cpu_s": 12.78,
+      "tor_worker_cpu_s": 0.0,
+      "tor_main_pct_1core": 12.2,
+      "gw_softirq_s": 6.23,
+      "tor_rss_mib": 73.5,
+      "ct": "22/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "HS-TO-HS w=32 (stagger 100ms, 2MiB chunks)",
+    "line": "SUSTAINED workers=32/32 unique_exits=1 warm=17.47s xfer=121.76s steady_rate=1.05MiB/s (8.82Mbps) e2e_rate=7.71Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 139.66,
+      "xl_cpu_s": {
+        "Domain-0": 81.4,
+        "sys-net": 8.1,
+        "sys-firewall": 8.0,
+        "sys-whonix": 28.1,
+        "anon-whonix": 21.0
+      },
+      "tor_main_cpu_s": 9.57,
+      "tor_worker_cpu_s": 0.0,
+      "tor_main_pct_1core": 6.9,
+      "gw_softirq_s": 4.24,
+      "tor_rss_mib": 73.5,
+      "ct": "11/65536"
+    },
+    "tor_log": []
+  }
+]

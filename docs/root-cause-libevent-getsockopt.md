@@ -1,6 +1,6 @@
-# Root-Cause Analysis: `libevent` `Operation not permitted`, `getsockopt()` `No such file or directory`, and FD Exhaustion Under Load
+# Root-Cause Analysis: `libevent` `Operation not permitted`, `getsockopt()` `No such file or directory`, FD Exhaustion, and Tor 100% CPU Lockup
 
-All observations below were captured live on Qubes OS 4.3.2 (`kernel 6.18.51-1.qubes.fc41.x86_64`, `xen-hypervisor 4.19.5-2`) running stock `whonix-gateway-18` (`sys-whonix`, `Tor 0.4.9.11`, `libevent 2.1.12-stable`) and `whonix-workstation-18` (`anon-whonix`).
+All observations below were captured live on Qubes OS 4.3.2 (`kernel 6.18.51-1.qubes.fc41.x86_64`, `xen-hypervisor 4.19.5`) running stock `whonix-gateway-18` (`sys-whonix`, `Tor 0.4.9.11`, `libevent 2.1.12-stable`) and `whonix-workstation-18` (`anon-whonix`), verified on both KVM and bare-metal Intel Xeon E-2274G (KSM=0).
 
 ## 1. Stock `sys-whonix` Defaults Observed at Boot
 
@@ -20,113 +20,82 @@ ConnLimit                                        = 1000
 Tor RLIMIT_NOFILE (tor@default.service)          = 65536 / 65536 (181 open FDs idle)
 ```
 
-Two interactions specific to Qubes OS and Kicksecure amplify these limits:
+Two interactions specific to Qubes OS and Kicksecure amplify these defaults:
 
-1. Linux computes `nf_conntrack_buckets` and `nf_conntrack_max` from RAM visible when `nf_conntrack` loads at boot (`500 MiB` -> `3584`). When Xen later balloons `sys-whonix` up to `4000 MiB`, `nf_conntrack_max` remains stuck at `3584`.
-2. Kicksecure `security-misc` disables TCP timestamps and `TIME_WAIT` reuse (`tcp_timestamps=0`, `tcp_tw_reuse=0`), so closed TCP connections retain conntrack entries for `120s` (`nf_conntrack_tcp_timeout_time_wait`).
+1. Linux computes `nf_conntrack_buckets` and `nf_conntrack_max` from RAM visible when `nf_conntrack` loads at boot (`500 MiB` -> `3584`). Even after Xen balloons `sys-whonix` up to `3924 MiB`, `nf_conntrack_max` stays stuck at `3584`.
+2. Kicksecure `security-misc` disables TCP timestamps and `TIME_WAIT` reuse (`tcp_timestamps=0`, `tcp_tw_reuse=0`), so closed TCP connections retain conntrack entries for `120s`.
 
-## 2. Exact Error #1: `Warning from libevent: Error Operation not permitted (1) while writing response to port; dropping`
+## 2. Root Cause of 100% 1-Core Tor CPU Lockup (`tpo/core/tor#40547`)
 
-### Source location
+Under concurrent `user:pw` stream bursts (`w=32` with Conflux, or `w=48..100` without Conflux), bare-metal `sys-whonix` froze completely for `57–103s` moving `0` bytes while `tor`'s single main thread sat at `99.6–99.9%` userspace CPU (`%Cpu(s): 24.7 us, 0.0 sy`, all 4 worker threads at `0.0%` in `futex_do_wait`).
 
-This string comes from `libevent`'s `evdns` UDP server (`evdns_server_port_send_reply` in `libevent-2.1.so`), used by Tor's `DNSPort` (`:5300`). `sendto()` on the UDP reply socket fails with `errno = 1` (`EPERM`).
-
-### Two independent triggers reproduced live
-
-**Trigger A (conntrack exhaustion at `3584/3584`):**
-Opening rapid short-lived connections from `anon-whonix` to `sys-whonix` fills `nf_conntrack` to `3584/3584`. The kernel logs:
+Enabling `LogTimeGranularity 1` + `Log debug` on bare-metal `sys-whonix` pinpointed the exact stall to `choose_good_exit_server_general()` (`tor/src/core/or/circuitbuild.c:1773-1812`):
 
 ```text
-nf_conntrack: nf_conntrack: table full, dropping packet
+GAP 0.063s: new_route_len() -> choose_good_exit_server_general(): 1/1 pending connections
+GAP 0.120s: new_route_len() -> choose_good_exit_server_general(): 2/2 pending connections
+GAP 0.233s: new_route_len() -> choose_good_exit_server_general(): 4/4 pending connections
+GAP 0.294s: new_route_len() -> choose_good_exit_server_general(): 5/5 pending connections
+GAP 0.701s: new_route_len() -> choose_good_exit_server_general(): 12/12 pending connections
+GAP 1.387s: new_route_len() -> choose_good_exit_server_general(): 24/24 pending connections
 ```
 
-When Tor's `DNSPort` replies to an in-flight UDP query whose conntrack entry was dropped or evicted, `whonix-firewall`'s `inet filter output` chain matches:
+Inside the loop over all ~10,153 relays (`the_nodes`), Tor calls `ap_stream_wants_exit_attention(conn)` -> `circuit_stream_is_being_handled()` (which scans the entire `global_origin_circuit_list`) for every pending connection on every candidate exit relay, even though `ap_stream_wants_exit_attention(conn)` does not depend on `node`. Complexity per circuit launch is `O(N_exits * K_pending * N_circuits)`. This is upstream issue [`tpo/core/tor#40547`](https://gitlab.torproject.org/tpo/core/tor/-/issues/40547) (opened January 2022, still open in Tor `0.4.9.11` and `main`).
 
-```nft
-ct state invalid counter packets 4 bytes 264 reject
-```
+While Tor's main thread is frozen inside `choose_good_exit_server_general()`:
+- Pending circuit builds time out locally -> Tor logs `Guard ... is failing more circuits than usual` and resets CBT to `60000ms` (`Your network connection speed appears to have changed`).
+- Pending streams fail after 3 attempts (`Have tried resolving or connecting to address '[scrubbed]' at 3 different places. Giving up.`).
+- `TransPort :9040` sockets wait unaccepted past `nf_conntrack_tcp_timeout_close` (`10s`), triggering `getsockopt() failed: No such file or directory`.
+- `DNSPort :5300` UDP replies arrive after `nf_conntrack_udp_timeout`, triggering `libevent` `Operation not permitted (1)`.
 
-Netfilter returns `-EPERM` directly to userspace `sendto()`, and Tor logs:
+### Proven fixes
 
-```text
-[warn] Warning from libevent: Error Operation not permitted (1) while writing response to port; dropping
-```
+- **Without changing `/usr/bin/tor`:** Gate only concurrent upstream `SOCKS5 CONNECT` dials to `4` at a time (`tor-socks-mux.py --max-concurrent-dials 4` or `chunked-tor-transfer.py --handshake-gate 4`) while letting all 100 established streams transfer simultaneously. Once a stream leaves `AP_CONN_STATE_CIRCUIT_WAIT`, `ap_stream_wants_exit_attention()` skips it. On bare-metal unmodified Tor `0.4.9.11`, this delivered **`234.79 Mbps`** across `100/100` concurrent circuits (`85` exits, `0` retries, `48%` of 1 core).
+- **Upstream Tor C patch:** [`patches/tor-fix-exit-select-cubic-cpu.patch`](../patches/tor-fix-exit-select-cubic-cpu.patch) hoists `ap_stream_wants_exit_attention()` out of the relay loop and deduplicates identical `(command, addr, port, ipv4/ipv6)` targets. On bare metal, `w=32` dropped from `100.0s @ 99.7% CPU (0 Mbps)` to `1.99s warm / 93.21 Mbps (26% CPU)`, and `w=100` (`Conflux=0`) built all 100 circuits in `4.96s` with `0` retries and `145.57 Mbps` steady throughput.
 
-**Trigger B (UDP conntrack expiry after 30s even when conntrack is NOT full):**
-Even after raising `nf_conntrack_max = 65536` (with only `207/65536` entries in use), `net.netfilter.nf_conntrack_udp_timeout = 30` is shorter than Tor's `60s` circuit build timeout (`Resetting timeout to 60000ms`) and far shorter than the 49-85s connect stalls observed under 100-circuit load with `MaxClientCircuitsPending = 32`.
+## 3. Exact Error #1: `Warning from libevent: Error Operation not permitted (1) while writing response to port; dropping`
 
-When a workstation UDP DNS query to port `53` (NAT-redirected to `DNSPort :5300`) receives its Tor response after `>30s`, the original conntrack entry has already expired. The outgoing UDP reply from `debian-tor` hits `ct state invalid counter reject` in `whonix-firewall`'s `output` chain and fails with `EPERM (1)`:
+This warning comes from `libevent`'s `evdns` UDP server (`evdns_server_port_send_reply` in `libevent-2.1.so`), used by Tor's `DNSPort` (`:5300`), when `sendto()` fails with `EPERM (1)`.
 
-```text
-CT_NOW=207/65536
-[warn] Warning from libevent: Error Operation not permitted (1) while writing response to port; dropping
-ct state invalid counter packets 6 bytes 396 reject
-```
+Two independent triggers were reproduced live on stock `sys-whonix`:
 
-Raising `net.netfilter.nf_conntrack_udp_timeout = 120` alongside `hashsize=16384` / `nf_conntrack_max=65536` prevents both triggers.
+1. **Conntrack exhaustion (`3584/3584`):** Rapid stream churn fills `nf_conntrack` (`dmesg`: `nf_conntrack: table full, dropping packet`). Outgoing `DNSPort` UDP replies whose conntrack entry was dropped/evicted hit `whonix-firewall`'s `output` rule `ct state invalid counter reject` -> `EPERM (1)`.
+2. **UDP conntrack timeout expiry (`30s`) even with free conntrack slots:** Even with `nf_conntrack_max = 65536` (`207/65536` used), a `DNSPort` reply arriving after `>30s` (shorter than Tor's `60s` circuit build timeout) hits `ct state invalid counter reject` (`EPERM (1)`) in `whonix-firewall`.
 
-## 3. Exact Error #2: `getsockopt() failed: No such file or directory` / `Fetching original destination failed. Closing.`
+Setting `nf_conntrack_buckets = 16384`, `nf_conntrack_max = 65536`, and `nf_conntrack_udp_timeout = 120` (plus preventing Tor main-thread CPU freezes) resolves both triggers.
 
-### Source location
+## 4. Exact Error #2: `getsockopt() failed: No such file or directory` / `Fetching original destination failed. Closing.`
 
-In Tor (`src/core/or/connection_edge.c`, `connection_ap_get_original_destination()`):
+From `tor/src/core/or/connection_edge.c:2658` (`connection_ap_get_original_destination()`), where `TransPort :9040` calls `getsockopt(s, SOL_IP, SO_ORIGINAL_DST, ...)` to query `nf_conntrack` (`getorigdst()`).
 
-```c
-rv = getsockopt(ENTRY_TO_CONN(conn)->s, SOL_IP, SO_ORIGINAL_DST,
-                (struct sockaddr*)&orig_dst, &orig_dst_len);
-if (rv < 0) {
-  int e = tor_socket_errno(ENTRY_TO_CONN(conn)->s);
-  log_warn(LD_NET, "getsockopt() failed: %s", tor_socket_strerror(e));
-  return -1;
-}
-```
-
-Followed by `src/core/or/connection_edge.c:2915`:
-
-```c
-log_warn(LD_APP, "Fetching original destination failed. Closing.");
-```
-
-### Trigger reproduced live
-
-`whonix-firewall` redirects non-SOCKS5 TCP connections from workstations to Tor's `TransPort` (`:9040`). In Linux, `SO_ORIGINAL_DST` calls `getorigdst()` -> `nf_conntrack_find_get()`. If the conntrack entry is missing when Tor calls `accept()` and `getsockopt()` (for example, a client aborts/times out during a Tor main-loop stall and `nf_conntrack_tcp_timeout_close = 10s` expires, or `early_drop()` evicts entries when `nf_conntrack_max = 3584` is full, or a client connects directly to `:9040` without NAT), `getorigdst()` returns `-ENOENT`:
+When a transparent TCP connection's conntrack entry is evicted under `nf_conntrack` exhaustion (`3584`) or expires after `nf_conntrack_tcp_timeout_close = 10s` while Tor's main thread is stalled before `accept()` (reproduced live by stalling Tor >10s on a client-aborted redirected connection), `getorigdst()` returns `-ENOENT`:
 
 ```text
 [warn] getsockopt() failed: No such file or directory
 [warn] Fetching original destination failed. Closing.
 ```
 
-Fixing conntrack capacity and circuit-build stalls removes the load-induced trigger, and bulk transfer tools should always use explicit SOCKS5h (`:9149` / `:9150` / `:9050`) rather than transparent proxying.
+Raising `nf_conntrack_max = 65536` and `nf_conntrack_tcp_timeout_close = 60`, eliminating the Tor CPU stall, and using explicit SOCKS5h (`:9050` / `:9149` / `:9150`) instead of `TransPort` eliminates this error.
 
-## 4. Workstation FD Exhaustion at 169 Connections (`anon-ws-disable-stacked-tor`)
+## 5. Workstation FD Exhaustion at 169 Connections (`anon-ws-disable-stacked-tor`)
 
-On `anon-whonix`, stock Whonix forwards `127.0.0.1:9050` and `127.0.0.1:9150` to `sys-whonix` using `systemd-socket-proxyd` units generated by `/usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator`.
-
-Inspecting the live process on Whonix-Workstation 18:
+On stock `anon-whonix`, `anon-ws-disable-stacked-tor`'s `systemd-socket-proxyd` units run with soft `RLIMIT_NOFILE = 1024` and default `--connections-max=256`. Because each proxied connection uses 6 FDs (2 sockets + 4 `splice()` pipe FDs), opening 300 concurrent connections to `127.0.0.1:9050` failed deterministically at 169 connections on bare metal:
 
 ```text
-Max open files   1024   524288   files
+BM_STOCK_127_9050_300CONNS: {'ok': 169, 'err:ConnectionResetError': 131}
+systemd-socket-proxyd: Failed to get remote socket: Too many open files
 ```
 
-Each active connection in `systemd-socket-proxyd` holds 6 file descriptors (1 client socket, 1 upstream socket, and 2 bidirectional `splice()` pipes = 4 pipe FDs). Opening 300 concurrent SOCKS5 connections to `127.0.0.1:9050` failed deterministically after 169 connections (`169 * 6 = 1014` FDs):
+Applying [`patches/whonix-anon-ws-disable-stacked-tor-nofile.patch`](../patches/whonix-anon-ws-disable-stacked-tor-nofile.patch) (`LimitNOFILE=65536` and `--connections-max=4096` on the 11 SOCKS forwarder units, leaving control-port `9051` units untouched) passed `300/300` on bare metal:
 
 ```text
-300_CONNS_127_9050: {'ok': 169, 'err:ConnectionResetError:[Errno 104] Connection reset by peer': 131}
-systemd-socket-proxyd[3009]: Failed to get remote socket: Too many open files
-systemd-socket-proxyd[3009]: Failed to allocate pipe buffer: Too many open files
+BM_PATCHED_127_9050_300CONNS: {'ok': 300}
 ```
 
-Even with `LimitNOFILE` raised, `systemd-socket-proxyd` also caps concurrent connections at `256` unless `--connections-max=` is passed.
+## 6. Cold-Boot Persistence Catch on Qubes AppVMs (`qubes-bind-dirs` Ordering)
 
-Adding `LimitNOFILE=65536` and `--connections-max=4096` fixes `anon-ws-disable-stacked-tor` for all localhost-bound clients. For maximum throughput and lower CPU usage, high-bandwidth clients can also connect directly to `$(qubesdb-read /qubes-gateway):9150` (or `:9149`), skipping `systemd-socket-proxyd` completely.
+Testing cold reboot of `sys-whonix` on bare-metal Qubes OS 4.3.2 revealed that `qubes-bind-dirs.service` runs **after** `systemd-modules-load.service`, `systemd-sysctl.service`, and `whonix-firewall.service`. Placing `/etc/sysctl.d/50_user.conf` or `/etc/whonix_firewall.d/50_user.conf` via `qubes-bind-dirs` silently fails to apply at boot (`nf_conntrack_udp_timeout` stayed `30`, `tcp_max_syn_backlog` stayed `128`, custom firewall ports stayed closed).
 
-## 5. Circuit Build Serialization (`MaxClientCircuitsPending = 32`)
-
-Opening 100 concurrent `user:pw` isolated SOCKS5 connections against stock `sys-whonix` immediately hit Tor's default pending circuit limit:
-
-```text
-[notice] We'd like to launch a circuit to handle a connection, but we already have 32 general-purpose client circuits pending. Waiting until some finish. [19675 similar message(s) suppressed in last 660 seconds]
-[notice] Your network connection speed appears to have changed. Resetting timeout to 60000ms after 18 timeouts and 110 buildtimes.
-```
-
-Because Conflux builds two circuit legs per clearnet set, 32 pending circuits allows only ~16 new clearnet circuit sets to construct concurrently. Median connect latency climbed to 49-80s and 89/100 streams timed out during a 100-stream bulk test (`0.49 Mbps`), whereas raising `MaxClientCircuitsPending` allows concurrent circuit establishment without stalling.
+To persist gateway `/etc` changes cleanly across cold reboots in Qubes OS:
+- Either install them in the `whonix-gateway-18` **TemplateVM** (or upstream Whonix package), OR
+- Apply them from `/rw/config/rc.local` inside `sys-whonix` (see [`configs/sys-whonix/rc.local`](../configs/sys-whonix/rc.local), verified across cold reboot on bare metal). Note that `/usr/local/etc/torrc.d/50_user.conf` already persists natively via `/rw/usrlocal`.

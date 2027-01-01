@@ -246,6 +246,7 @@ async def run_transfer(args) -> None:
     circuits_rotated = 0
     fatal_error: Exception | None = None
     abort = asyncio.Event()
+    dial_sem = asyncio.Semaphore(max(1, args.handshake_gate))
 
     fd = os.open(tmp_output, os.O_CREAT | os.O_RDWR | os.O_TRUNC, 0o644)
     try:
@@ -277,10 +278,11 @@ async def run_transfer(args) -> None:
                         if writer is None:
                             user = f"wk{wid}-g{gen}-{run_id}"
                             pw = f"{run_id}-{wid}-{gen}"
-                            reader, writer = await socks5_connect(
-                                args.proxy_host, args.proxy_port, parsed.hostname, port,
-                                user, pw, use_tls, args.connect_timeout
-                            )
+                            async with dial_sem:
+                                reader, writer = await socks5_connect(
+                                    args.proxy_host, args.proxy_port, parsed.hostname, port,
+                                    user, pw, use_tls, args.connect_timeout
+                                )
                         req = (
                             f"GET {path} HTTP/1.1\r\n"
                             f"Host: {parsed.netloc}\r\n"
@@ -420,6 +422,7 @@ def main() -> None:
     ap.add_argument("--size", type=int, default=0, help="Skip HEAD if size in bytes is known")
     ap.add_argument("--expected-sha256", default="", help="Verify final file SHA-256 before publishing output")
     ap.add_argument("--max-retries", type=int, default=5, help="Max retries per chunk on transient errors (default: 5)")
+    ap.add_argument("--handshake-gate", type=int, default=4, help="Max concurrent SOCKS5 CONNECT dials in flight (default: 4; prevents Tor #40547 CPU freeze)")
     ap.add_argument("--connect-timeout", type=float, default=30.0)
     ap.add_argument("--chunk-timeout", type=float, default=45.0)
     ap.add_argument("--stall-timeout", type=float, default=15.0)

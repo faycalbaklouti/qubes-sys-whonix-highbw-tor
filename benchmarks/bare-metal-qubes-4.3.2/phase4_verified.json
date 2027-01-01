@@ -1,0 +1,277 @@
+[
+  {
+    "name": "STOCK RCLONE 1.60.1 HTTP CLEARNET 1-circuit (64MiB)",
+    "rc": 0,
+    "wall_s": 21.48,
+    "rate_mibs": 2.98,
+    "rate_mbps": 24.99,
+    "tor_ms_per_mib": 78.4,
+    "telemetry": {
+      "wall_s": 21.48,
+      "xl_cpu_s": {
+        "Domain-0": 22.1,
+        "sys-net": 5.4,
+        "sys-firewall": 5.4,
+        "sys-whonix": 11.0,
+        "anon-whonix": 6.2
+      },
+      "tor_main_cpu_s": 5.02,
+      "tor_main_pct_1core": 23.4,
+      "gw_softirq_s": 1.64,
+      "tor_rss_mib": 70.5,
+      "ct": "14/65536"
+    },
+    "out": "SHA_MATCH",
+    "err": "2027/01/01 08:58:50 NOTICE: Config file \"/home/user/.config/rclone/rclone.conf\" not found - using defaults"
+  },
+  {
+    "name": "STOCK RCLONE 1.60.1 HTTP CLEARNET + tor-socks-mux pool=16 (128MiB)",
+    "rc": 1,
+    "wall_s": 0.82,
+    "rate_mibs": 0.0,
+    "rate_mbps": 0.0,
+    "tor_ms_per_mib": 0.0,
+    "telemetry": {
+      "wall_s": 0.82,
+      "xl_cpu_s": {
+        "Domain-0": 0.8,
+        "sys-net": 0.1,
+        "sys-firewall": 0.0,
+        "sys-whonix": 0.4,
+        "anon-whonix": 0.3
+      },
+      "tor_main_cpu_s": 0.0,
+      "tor_main_pct_1core": 0.0,
+      "gw_softirq_s": 0.0,
+      "tor_rss_mib": 70.5,
+      "ct": "14/65536"
+    },
+    "out": "",
+    "err": "rclone [command] --help\" for more information about a command.\nUse \"rclone help flags\" for to see the global flags.\nUse \"rclone help backends\" for a list of supported services.\n\n2027/01/01 08:59:13 Fatal error: unknown flag: --multi-thread-chunk-size"
+  },
+  {
+    "name": "RCLONE-TOR-ISO HTTP CLEARNET native __POOL_16__ (128MiB, zero mux)",
+    "rc": 0,
+    "wall_s": 114.75,
+    "rate_mibs": 1.12,
+    "rate_mbps": 9.36,
+    "tor_ms_per_mib": 79.6,
+    "telemetry": {
+      "wall_s": 114.75,
+      "xl_cpu_s": {
+        "Domain-0": 102.8,
+        "sys-net": 10.3,
+        "sys-firewall": 10.3,
+        "sys-whonix": 28.2,
+        "anon-whonix": 20.3
+      },
+      "tor_main_cpu_s": 10.19,
+      "tor_main_pct_1core": 8.9,
+      "gw_softirq_s": 4.43,
+      "tor_rss_mib": 70.7,
+      "ct": "7/65536"
+    },
+    "out": "SHA_MATCH",
+    "err": "2027/01/01 08:59:14 NOTICE: Config file \"/home/user/.config/rclone/rclone.conf\" not found - using defaults"
+  },
+  {
+    "name": "RCLONE-TOR-ISO SFTP HS-TO-HS 1-circuit baseline DL (64MiB)",
+    "rc": 0,
+    "wall_s": 83.78,
+    "rate_mibs": 0.76,
+    "rate_mbps": 6.41,
+    "tor_ms_per_mib": 135.0,
+    "telemetry": {
+      "wall_s": 83.78,
+      "xl_cpu_s": {
+        "Domain-0": 80.5,
+        "sys-net": 11.3,
+        "sys-firewall": 11.4,
+        "sys-whonix": 29.3,
+        "anon-whonix": 23.8
+      },
+      "tor_main_cpu_s": 8.64,
+      "tor_main_pct_1core": 10.3,
+      "gw_softirq_s": 4.19,
+      "tor_rss_mib": 64.2,
+      "ct": "3/65536"
+    },
+    "out": "SHA_MATCH",
+    "err": "d - using defaults\n2027/01/01 09:01:12 NOTICE: :sftp{Xpd_3}: No host key validation is being performed. Set known_hosts_file (to \"none\" to silence this notice) or use --sftp-pin-host-key to enable it. See: https://rclone.org/sftp/#host-key-validation"
+  },
+  {
+    "name": "RCLONE-TOR-ISO SFTP HS-TO-HS native __POOL_16__ DL (128MiB)",
+    "rc": 0,
+    "wall_s": 200.5,
+    "rate_mibs": 0.64,
+    "rate_mbps": 5.36,
+    "tor_ms_per_mib": 142.6,
+    "telemetry": {
+      "wall_s": 200.5,
+      "xl_cpu_s": {
+        "Domain-0": 197.3,
+        "sys-net": 25.5,
+        "sys-firewall": 24.5,
+        "sys-whonix": 61.7,
+        "anon-whonix": 50.8
+      },
+      "tor_main_cpu_s": 18.25,
+      "tor_main_pct_1core": 9.1,
+      "gw_softirq_s": 9.22,
+      "tor_rss_mib": 64.2,
+      "ct": "3/65536"
+    },
+    "out": "SHA_MATCH",
+    "err": "d - using defaults\n2027/01/01 09:02:37 NOTICE: :sftp{euynb}: No host key validation is being performed. Set known_hosts_file (to \"none\" to silence this notice) or use --sftp-pin-host-key to enable it. See: https://rclone.org/sftp/#host-key-validation"
+  },
+  {
+    "name": "RCLONE-TOR-ISO SFTP HS-TO-HS native __POOL_16__ MULTITHREAD UPLOAD (64MiB)",
+    "rc": 0,
+    "wall_s": 92.59,
+    "rate_mibs": 0.69,
+    "rate_mbps": 5.8,
+    "tor_ms_per_mib": 93.9,
+    "telemetry": {
+      "wall_s": 92.59,
+      "xl_cpu_s": {
+        "Domain-0": 95.0,
+        "sys-net": 14.1,
+        "sys-firewall": 13.8,
+        "sys-whonix": 18.3,
+        "anon-whonix": 7.2
+      },
+      "tor_main_cpu_s": 6.01,
+      "tor_main_pct_1core": 6.5,
+      "gw_softirq_s": 4.28,
+      "tor_rss_mib": 65.6,
+      "ct": "3/65536"
+    },
+    "out": "HS_UPLOAD_DONE",
+    "err": "d - using defaults\n2027/01/01 09:05:59 NOTICE: :sftp{apEKg}: No host key validation is being performed. Set known_hosts_file (to \"none\" to silence this notice) or use --sftp-pin-host-key to enable it. See: https://rclone.org/sftp/#host-key-validation"
+  },
+  {
+    "name": "RSYNC CLEARNET SSH 1-circuit baseline (64x1MiB)",
+    "rc": 0,
+    "wall_s": 19.78,
+    "rate_mibs": 3.24,
+    "rate_mbps": 27.15,
+    "tor_ms_per_mib": 85.8,
+    "telemetry": {
+      "wall_s": 19.78,
+      "xl_cpu_s": {
+        "Domain-0": 21.5,
+        "sys-net": 5.3,
+        "sys-firewall": 5.2,
+        "sys-whonix": 10.6,
+        "anon-whonix": 6.4
+      },
+      "tor_main_cpu_s": 5.49,
+      "tor_main_pct_1core": 27.8,
+      "gw_softirq_s": 1.75,
+      "tor_rss_mib": 64.4,
+      "ct": "7/65536"
+    },
+    "out": "Transferring 64 entries across 1 isolated Tor circuits (mode=ssh, proxy=10.137.0.6:9149)...\nAll 1 workers finished cleanly (64 entries).",
+    "err": "Warning: Permanently added '[[REDACTED_LAB_IP]]:8443' (ED25519) to the list of known hosts."
+  },
+  {
+    "name": "RSYNC CLEARNET SSH parallel -j 16 aes128-gcm (64x1MiB)",
+    "rc": 0,
+    "wall_s": 14.77,
+    "rate_mibs": 4.33,
+    "rate_mbps": 36.35,
+    "tor_ms_per_mib": 43.4,
+    "telemetry": {
+      "wall_s": 14.77,
+      "xl_cpu_s": {
+        "Domain-0": 14.8,
+        "sys-net": 1.9,
+        "sys-firewall": 1.9,
+        "sys-whonix": 6.1,
+        "anon-whonix": 7.3
+      },
+      "tor_main_cpu_s": 2.78,
+      "tor_main_pct_1core": 18.8,
+      "gw_softirq_s": 0.86,
+      "tor_rss_mib": 67.5,
+      "ct": "24/65536"
+    },
+    "out": "Transferring 64 entries across 16 isolated Tor circuits (mode=ssh, proxy=10.137.0.6:9149)...\nAll 16 workers finished cleanly (64 entries).",
+    "err": "6DVs2apaujdoamJFJWJutJqlWpx0jA\n+--[ED25519 256]--+\n|                 |\n|  . o            |\n| . +  .          |\n|.E.  +           |\n|..+ = o S        |\n| =.B =.+         |\n|=.X o+*          |\n|*Ooo=Bo          |\n|B*=BO+.          |\n+----[SHA256]-----+"
+  },
+  {
+    "name": "RSYNC HS-TO-HS SSH 1-circuit baseline (64x1MiB)",
+    "rc": 0,
+    "wall_s": 88.66,
+    "rate_mibs": 0.72,
+    "rate_mbps": 6.06,
+    "tor_ms_per_mib": 134.8,
+    "telemetry": {
+      "wall_s": 88.66,
+      "xl_cpu_s": {
+        "Domain-0": 92.2,
+        "sys-net": 8.6,
+        "sys-firewall": 8.4,
+        "sys-whonix": 23.6,
+        "anon-whonix": 21.2
+      },
+      "tor_main_cpu_s": 8.63,
+      "tor_main_pct_1core": 9.7,
+      "gw_softirq_s": 3.32,
+      "tor_rss_mib": 64.0,
+      "ct": "3/65536"
+    },
+    "out": "Transferring 64 entries across 1 isolated Tor circuits (mode=ssh, proxy=10.137.0.6:9149)...\nAll 1 workers finished cleanly (64 entries).",
+    "err": "Warning: Permanently added '[REDACTED_TEST_HS].onion' (ED25519) to the list of known hosts."
+  },
+  {
+    "name": "RSYNC HS-TO-HS SSH parallel -j 16 aes128-gcm (64x1MiB)",
+    "rc": 0,
+    "wall_s": 136.94,
+    "rate_mibs": 0.47,
+    "rate_mbps": 3.92,
+    "tor_ms_per_mib": 89.4,
+    "telemetry": {
+      "wall_s": 136.94,
+      "xl_cpu_s": {
+        "Domain-0": 133.0,
+        "sys-net": 6.4,
+        "sys-firewall": 6.4,
+        "sys-whonix": 16.9,
+        "anon-whonix": 18.4
+      },
+      "tor_main_cpu_s": 5.72,
+      "tor_main_pct_1core": 4.2,
+      "gw_softirq_s": 2.25,
+      "tor_rss_mib": 65.2,
+      "ct": "3/65536"
+    },
+    "out": "Transferring 64 entries across 16 isolated Tor circuits (mode=ssh, proxy=10.137.0.6:9149)...\nAll 16 workers finished cleanly (64 entries).",
+    "err": "wLd+Sj40oi0ln8bhnC8y1W4qj935Pw\n+--[ED25519 256]--+\n|      .=.+ +ooo  |\n|      o.+ o *o o |\n|        .o . B.  |\n|      ....o.+ +  |\n|     ..+S+.o.    |\n|      =ooooo.    |\n|     . .o.=+     |\n|       .o=o.+    |\n|      .o=+.o .E  |\n+----[SHA256]-----+"
+  },
+  {
+    "name": "RSYNC HS-TO-HS DAEMON (Tor v3 E2EE only, no SSH!) parallel -j 16 (64x1MiB)",
+    "rc": 0,
+    "wall_s": 24.09,
+    "rate_mibs": 2.66,
+    "rate_mbps": 22.28,
+    "tor_ms_per_mib": 89.2,
+    "telemetry": {
+      "wall_s": 24.09,
+      "xl_cpu_s": {
+        "Domain-0": 22.2,
+        "sys-net": 3.8,
+        "sys-firewall": 3.6,
+        "sys-whonix": 10.9,
+        "anon-whonix": 11.0
+      },
+      "tor_main_cpu_s": 5.71,
+      "tor_main_pct_1core": 23.7,
+      "gw_softirq_s": 1.7,
+      "tor_rss_mib": 65.6,
+      "ct": "20/65536"
+    },
+    "out": "Transferring 64 entries across 16 isolated Tor circuits (mode=daemon, proxy=10.137.0.6:9149)...\nAll 16 workers finished cleanly (64 entries).\nFILES=64",
+    "err": ""
+  }
+]

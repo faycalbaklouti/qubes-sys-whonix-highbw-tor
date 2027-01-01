@@ -1,0 +1,164 @@
+[
+  {
+    "label": "PATCHED TOR Conflux=auto w=16 (stagger 10ms)",
+    "line": "SUSTAINED workers=16/16 unique_exits=16 warm=2.11s xfer=23.45s steady_rate=5.46MiB/s (45.79Mbps) e2e_rate=42.01Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 25.94,
+      "xl_cpu_s": {
+        "Domain-0": 26.8,
+        "sys-net": 3.3,
+        "sys-firewall": 3.1,
+        "sys-whonix": 8.9,
+        "anon-whonix": 4.7
+      },
+      "tor_main_cpu_s": 3.44,
+      "tor_main_pct_1core": 13.3,
+      "gw_softirq_s": 1.42,
+      "tor_rss_mib": 35.4,
+      "ct": "19/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "PATCHED TOR Conflux=auto w=32 (stagger 10ms)",
+    "line": "SUSTAINED workers=32/32 unique_exits=30 warm=1.99s xfer=11.52s steady_rate=11.11MiB/s (93.21Mbps) e2e_rate=79.50Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 13.94,
+      "xl_cpu_s": {
+        "Domain-0": 14.8,
+        "sys-net": 2.1,
+        "sys-firewall": 2.0,
+        "sys-whonix": 7.1,
+        "anon-whonix": 3.6
+      },
+      "tor_main_cpu_s": 3.63,
+      "tor_main_pct_1core": 26.0,
+      "gw_softirq_s": 1.18,
+      "tor_rss_mib": 38.1,
+      "ct": "51/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "PATCHED TOR Conflux=auto w=48 (stagger 10ms)",
+    "line": "SUSTAINED workers=48/48 unique_exits=44 warm=3.00s xfer=24.37s steady_rate=5.25MiB/s (44.06Mbps) e2e_rate=39.23Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 27.87,
+      "xl_cpu_s": {
+        "Domain-0": 26.9,
+        "sys-net": 3.3,
+        "sys-firewall": 3.1,
+        "sys-whonix": 11.9,
+        "anon-whonix": 8.0
+      },
+      "tor_main_cpu_s": 5.41,
+      "tor_main_pct_1core": 19.4,
+      "gw_softirq_s": 2.13,
+      "tor_rss_mib": 37.2,
+      "ct": "99/65536"
+    },
+    "tor_log": [
+      "Jan 01 09:16:26.000 [notice] Circuit build expiry summary: prefix_hops_0=0 prefix_hops_1=0 prefix_hops_2=1 post_prefix=0 open_channel=1 other_channel=0 late_firsthop=0 completed=117 abandoned=1 excluded=0 adaptive=1 connection_failed=0 channels_retired=0 firsthop_preserved=0 (build stages are at measurement or circuit expiry; recovery probes may finish later)"
+    ]
+  },
+  {
+    "label": "PATCHED TOR Conflux=auto w=64 (stagger 10ms)",
+    "line": "SUSTAINED workers=64/64 unique_exits=59 warm=3.93s xfer=12.12s steady_rate=10.56MiB/s (88.61Mbps) e2e_rate=66.92Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 16.48,
+      "xl_cpu_s": {
+        "Domain-0": 13.7,
+        "sys-net": 2.3,
+        "sys-firewall": 2.1,
+        "sys-whonix": 11.4,
+        "anon-whonix": 7.5
+      },
+      "tor_main_cpu_s": 5.54,
+      "tor_main_pct_1core": 33.6,
+      "gw_softirq_s": 2.12,
+      "tor_rss_mib": 37.2,
+      "ct": "115/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "PATCHED TOR Conflux=auto w=100 (stagger 10ms)",
+    "line": "SUSTAINED workers=100/100 unique_exits=87 warm=5.57s xfer=15.92s steady_rate=8.04MiB/s (67.44Mbps) e2e_rate=49.96Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 21.82,
+      "xl_cpu_s": {
+        "Domain-0": 17.2,
+        "sys-net": 2.4,
+        "sys-firewall": 2.3,
+        "sys-whonix": 13.5,
+        "anon-whonix": 7.3
+      },
+      "tor_main_cpu_s": 7.49,
+      "tor_main_pct_1core": 34.3,
+      "gw_softirq_s": 2.07,
+      "tor_rss_mib": 37.3,
+      "ct": "215/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "PATCHED TOR Conflux=0 w=32 (stagger 10ms)",
+    "line": "SUSTAINED workers=32/32 unique_exits=29 warm=2.06s xfer=12.93s steady_rate=9.90MiB/s (83.01Mbps) e2e_rate=71.59Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 15.45,
+      "xl_cpu_s": {
+        "Domain-0": 13.7,
+        "sys-net": 2.8,
+        "sys-firewall": 2.6,
+        "sys-whonix": 10.1,
+        "anon-whonix": 6.2
+      },
+      "tor_main_cpu_s": 4.37,
+      "tor_main_pct_1core": 28.3,
+      "gw_softirq_s": 1.73,
+      "tor_rss_mib": 38.1,
+      "ct": "245/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "PATCHED TOR Conflux=0 w=64 (stagger 10ms)",
+    "line": "SUSTAINED workers=64/64 unique_exits=56 warm=4.25s xfer=79.48s steady_rate=1.61MiB/s (13.51Mbps) e2e_rate=12.82Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 84.24,
+      "xl_cpu_s": {
+        "Domain-0": 90.6,
+        "sys-net": 3.9,
+        "sys-firewall": 3.7,
+        "sys-whonix": 16.5,
+        "anon-whonix": 11.3
+      },
+      "tor_main_cpu_s": 7.33,
+      "tor_main_pct_1core": 8.7,
+      "gw_softirq_s": 2.7,
+      "tor_rss_mib": 37.2,
+      "ct": "4/65536"
+    },
+    "tor_log": []
+  },
+  {
+    "label": "PATCHED TOR Conflux=0 w=100 (stagger 10ms)",
+    "line": "SUSTAINED workers=100/100 unique_exits=88 warm=4.96s xfer=7.38s steady_rate=17.35MiB/s (145.57Mbps) e2e_rate=87.05Mbps retries=0 bytes=134217728",
+    "telemetry": {
+      "wall_s": 12.86,
+      "xl_cpu_s": {
+        "Domain-0": 7.9,
+        "sys-net": 2.0,
+        "sys-firewall": 1.8,
+        "sys-whonix": 12.1,
+        "anon-whonix": 7.5
+      },
+      "tor_main_cpu_s": 6.56,
+      "tor_main_pct_1core": 51.0,
+      "gw_softirq_s": 2.1,
+      "tor_rss_mib": 37.2,
+      "ct": "104/65536"
+    },
+    "tor_log": []
+  }
+]

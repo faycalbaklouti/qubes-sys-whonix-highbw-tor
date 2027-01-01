@@ -1,0 +1,113 @@
+diff --git a/src/core/or/circuitbuild.c b/src/core/or/circuitbuild.c
+index f3e81e6..fc81041 100644
+--- a/src/core/or/circuitbuild.c
++++ b/src/core/or/circuitbuild.c
+@@ -79,6 +79,7 @@
+ #include "core/or/cell_st.h"
+ #include "core/or/cpath_build_state_st.h"
+ #include "core/or/entry_connection_st.h"
++#include "core/or/socks_request_st.h"
+ #include "core/or/extend_info_st.h"
+ #include "feature/nodelist/node_st.h"
+ #include "core/or/or_circuit_st.h"
+@@ -1751,14 +1752,47 @@ choose_good_exit_server_general(router_crn_flags_t flags)
+ 
+   connections = get_connection_array();
+ 
+-  /* Count how many connections are waiting for a circuit to be built.
+-   * We use this for log messages now, but in the future we may depend on it.
++  /* Collect connections waiting for a circuit ONCE before scanning the
++   * nodelist. ap_stream_wants_exit_attention() calls
++   * circuit_stream_is_being_handled() (which scans all origin circuits) and is
++   * invariant across candidate exit nodes; calling it inside the nodelist loop
++   * made exit selection O(N_exits * K_pending * N_circuits) and froze the main
++   * thread at 100% CPU under concurrent isolated stream bursts.
++   * Also deduplicate identical (command, addr, port, ipv4/ipv6, chosen_exit)
++   * policies with a weight so 100 streams to the same host only evaluate each
++   * exit policy once.
+    */
+-  SMARTLIST_FOREACH(connections, connection_t *, conn,
+-  {
+-    if (ap_stream_wants_exit_attention(conn))
+-      ++n_pending_connections;
+-  });
++  smartlist_t *pending_conns = smartlist_new();
++  smartlist_t *pending_weights = smartlist_new();
++  SMARTLIST_FOREACH_BEGIN(connections, connection_t *, conn) {
++    if (!ap_stream_wants_exit_attention(conn))
++      continue;
++    ++n_pending_connections;
++    const entry_connection_t *ec = TO_ENTRY_CONN(conn);
++    int merged = 0;
++    if (!ec->chosen_exit_name && !ec->use_begindir && ec->socks_request) {
++      SMARTLIST_FOREACH_BEGIN(pending_conns, const entry_connection_t *, prev) {
++        if (!prev->chosen_exit_name && !prev->use_begindir &&
++            prev->socks_request &&
++            prev->socks_request->command == ec->socks_request->command &&
++            prev->socks_request->port == ec->socks_request->port &&
++            prev->entry_cfg.ipv4_traffic == ec->entry_cfg.ipv4_traffic &&
++            prev->entry_cfg.ipv6_traffic == ec->entry_cfg.ipv6_traffic &&
++            !strcmp(prev->socks_request->address, ec->socks_request->address)) {
++          int *w = smartlist_get(pending_weights, prev_sl_idx);
++          ++(*w);
++          merged = 1;
++          break;
++        }
++      } SMARTLIST_FOREACH_END(prev);
++    }
++    if (!merged) {
++      int *w = tor_malloc(sizeof(int));
++      *w = 1;
++      smartlist_add(pending_conns, (void *)ec);
++      smartlist_add(pending_weights, w);
++    }
++  } SMARTLIST_FOREACH_END(conn);
+ //  log_fn(LOG_DEBUG, "Choosing exit node; %d connections are pending",
+ //         n_pending_connections);
+   /* Now we count, for each of the routers in the directory, how many
+@@ -1804,19 +1838,13 @@ choose_good_exit_server_general(router_crn_flags_t flags)
+       continue; /* skip routers that reject all */
+     }
+     n_supported[i] = 0;
+-    /* iterate over connections */
+-    SMARTLIST_FOREACH_BEGIN(connections, connection_t *, conn) {
+-      if (!ap_stream_wants_exit_attention(conn))
+-        continue; /* Skip everything but APs in CIRCUIT_WAIT */
+-      if (connection_ap_can_use_exit(TO_ENTRY_CONN(conn), node)) {
+-        ++n_supported[i];
+-//        log_fn(LOG_DEBUG,"%s is supported. n_supported[%d] now %d.",
+-//               router->nickname, i, n_supported[i]);
+-      } else {
+-//        log_fn(LOG_DEBUG,"%s (index %d) would reject this stream.",
+-//               router->nickname, i);
++    /* iterate over deduplicated pending connections */
++    SMARTLIST_FOREACH_BEGIN(pending_conns, const entry_connection_t *, ec) {
++      if (connection_ap_can_use_exit(ec, node)) {
++        const int *w = smartlist_get(pending_weights, ec_sl_idx);
++        n_supported[i] += *w;
+       }
+-    } SMARTLIST_FOREACH_END(conn);
++    } SMARTLIST_FOREACH_END(ec);
+     if (n_pending_connections > 0 && n_supported[i] == 0) {
+       /* Leave best_support at -1 if that's where it is, so we can
+        * distinguish it later. */
+@@ -1866,6 +1894,9 @@ choose_good_exit_server_general(router_crn_flags_t flags)
+                  "to list of all routers.",
+                  need_capacity?", fast":"",
+                  need_uptime?", stable":"");
++        SMARTLIST_FOREACH(pending_weights, int *, w, tor_free(w));
++        smartlist_free(pending_weights);
++        smartlist_free(pending_conns);
+         tor_free(n_supported);
+         flags &= ~(CRN_NEED_UPTIME|CRN_NEED_CAPACITY);
+         return choose_good_exit_server_general(flags);
+@@ -1902,6 +1933,9 @@ choose_good_exit_server_general(router_crn_flags_t flags)
+     smartlist_free(supporting);
+   }
+ 
++  SMARTLIST_FOREACH(pending_weights, int *, w, tor_free(w));
++  smartlist_free(pending_weights);
++  smartlist_free(pending_conns);
+   tor_free(n_supported);
+   if (selected_node) {
+     log_info(LD_CIRC, "Chose exit server '%s'", node_describe(selected_node));
