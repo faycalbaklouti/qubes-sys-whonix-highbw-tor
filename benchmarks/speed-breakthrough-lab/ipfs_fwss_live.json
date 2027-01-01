@@ -1,0 +1,63 @@
+{
+  "environment": "Live public 3-hop & 6-hop Tor network (100% unmodified stock /usr/bin/tor 0.4.9.11, 2x Split-Guard ZERO extra Entry Guards, Schedulers Vanilla) against official IPFS Kubo v0.43.2 + live IPNI (cid.contact) + live public trustless gateway, 2027-01-01",
+  "tests": [
+    {
+      "id": "IPFS_RANGE_VERIFY_CID_256M",
+      "desc": "ipfs-tor-pin fetch --verify-cid (256 MiB pinned CID from Kubo v0.43.2 over 2x Split-Guard 3-hop Tor, w=32)",
+      "size_mib": 256,
+      "wall_s": 15.35,
+      "e2e_mbps": 139.87,
+      "steady_mbps": 150.51,
+      "p50_1s_mbps": 184.87,
+      "peak1s_mbps": 224.66,
+      "kubo_cidv1_exact_match": true,
+      "sha256_match": true
+    },
+    {
+      "id": "IPFS_TRUSTLESS_BLOCKS_256M",
+      "desc": "ipfs-tor-pin fetch --trustless --save-car (256 MiB = 259 IPLD blocks via ?format=raw, every block SHA-256 verified against CID, w=24 persistent keep-alive Tor circuits)",
+      "size_mib": 256,
+      "blocks_verified": 259,
+      "wall_s": 18.24,
+      "e2e_mbps": 117.71,
+      "retries": 0,
+      "car_bytes": 268458547,
+      "sha256_match": true
+    },
+    {
+      "id": "IPFS_HS6_UPLOAD_CAR_PIN_64M",
+      "desc": "ipfs-tor-pin upload-car over 6-hop .onion HS (64 MiB packed into 6 CARv1 shards -> Kubo v0.43.2 /api/v0/dag/import?pin-roots=true, w=8)",
+      "size_mib": 64,
+      "blocks": 65,
+      "shards": 6,
+      "wall_s": 48.91,
+      "rate_mbps": 10.98,
+      "kubo_pin_error_msg": ""
+    },
+    {
+      "id": "IPFS_HS6_TRUSTLESS_FETCH_64M",
+      "desc": "ipfs-tor-pin fetch --trustless over 6-hop .onion HS of newly pinned 64 MiB CID (65 blocks SHA-256 verified, w=16)",
+      "size_mib": 64,
+      "blocks_verified": 65,
+      "wall_s": 64.14,
+      "rate_mbps": 8.37,
+      "sha256_match": true
+    },
+    {
+      "id": "TOR_HTTP_CONNECT_MUX_ISOLATION",
+      "desc": "tor-http-socks-mux HTTP CONNECT (:19896) -> RFC 1929 isolated SOCKS5h over live 3-hop Tor (4 sequential HTTPS requests)",
+      "requests": 4,
+      "unique_tor_exit_ips": 4,
+      "all_is_tor": true
+    },
+    {
+      "id": "FWSS_IPNI_DISCOVERY_AND_VERIFY",
+      "desc": "ipfs-tor-pin fwss-fetch --discover-only (cid.contact over Tor) + verify-pin (live public trustless gateway) on canonical IPFS CID QmQPeNsJPyVWPFDVHb77w8G42Fvo15z4bG2X8D2GhfbSXc",
+      "ipni_providers_discovered": 5,
+      "sample_provider_types": ["FWSS/Curio PDP (ezpdpz.net, aur.lu)", "Filebase trustless", "Pinata"],
+      "verify_pin_root_bytes": 355,
+      "verify_pin_codec": "0x70",
+      "multihash_verified": true
+    }
+  ]
+}
