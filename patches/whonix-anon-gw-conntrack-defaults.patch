@@ -11,7 +11,7 @@ diff --git a/etc/sysctl.d/anonymizer-config-gateway.conf b/etc/sysctl.d/anonymiz
 index 648af0f..dbde89e 100644
 --- a/etc/sysctl.d/anonymizer-config-gateway.conf
 +++ b/etc/sysctl.d/anonymizer-config-gateway.conf
-@@ -34,3 +34,22 @@ net.ipv6.conf.all.forwarding = 0
+@@ -34,3 +34,24 @@ net.ipv6.conf.all.forwarding = 0
  ## cat /proc/sys/net/ipv6/conf/all/disable_ipv6
  ## which should return 0.
  net.ipv6.conf.all.disable_ipv6 = 0
@@ -26,11 +26,13 @@ index 648af0f..dbde89e 100644
 +## nf_conntrack_buckets and nf_conntrack_max to 3584). Setting
 +## nf_conntrack_buckets and nf_conntrack_max via sysctl works whether
 +## nf_conntrack is modular or built-in. Raising nf_conntrack_udp_timeout
-+## above Tor's 60s circuit build timeout avoids ct state invalid (EPERM)
-+## rejections of delayed DNSPort replies.
++## to 180s (covering Tor's 3x60s retry window) avoids EPERM rejections of
++## delayed DNSPort replies, and raising nf_conntrack_tcp_timeout_close to 60s
++## avoids TransPort getsockopt(SO_ORIGINAL_DST) ENOENT failures during stalls.
 +#### meta end
 +
 +net.netfilter.nf_conntrack_buckets = 16384
 +net.netfilter.nf_conntrack_max = 65536
-+net.netfilter.nf_conntrack_udp_timeout = 120
++net.netfilter.nf_conntrack_udp_timeout = 180
++net.netfilter.nf_conntrack_tcp_timeout_close = 60
 +net.ipv4.tcp_max_syn_backlog = 4096

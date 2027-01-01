@@ -1,0 +1,19 @@
+{
+  "environment": "100% unmodified stock Debian/Ubuntu /usr/bin/tor 0.4.9.11 (ZERO Tor code modifications), standard 3-hop Clearnet Exit and 6-hop v3 Onion Service circuits (zero hop reduction), Go zero-GIL in-memory HTTP Range server, 2027-01-01",
+  "direct_clearnet_reference": {
+    "single_stream_512m_mbps": 722.99,
+    "eight_stream_512m_mbps": 2486.41
+  },
+  "results": [
+    {"id": "V2_1a", "desc": "100% CLEAN STOCK 1x Tor 0.4.9.11 (0 torrc changes, Conflux=auto, KIST=default, MaxPending=32) w=16 pipe=2 2-4M 512MiB", "size_mib": 512, "wall_s": 14.26, "e2e_mbps": 301.14, "steady_mbps": 304.64, "peak1s_mbps": 400.92, "tor_cpu_cores": 0.36, "retries": 0, "sha256_match": true},
+    {"id": "V3_1", "desc": "100% CLEAN STOCK 1x Tor 0.4.9.11 (0 torrc changes, Conflux=auto, KIST=default, MaxPending=32) w=16 pipe=2 2-4M 1GiB", "size_mib": 1024, "wall_s": 29.27, "e2e_mbps": 293.49, "steady_mbps": 294.87, "peak1s_mbps": 360.98, "tor_cpu_cores": 0.32, "retries": 5, "sha256_match": true},
+    {"id": "V2_2a", "desc": "2x Split-Guard UNMODIFIED STOCK Tor 0.4.9.11 (exact same 2 natural Primary Guards, ZERO extra guards) Vanilla Conflux=0 w=36 pipe=2 2-4M 1GiB", "size_mib": 1024, "wall_s": 20.64, "e2e_mbps": 416.26, "steady_mbps": 420.88, "peak1s_mbps": 577.66, "tor_cpu_cores": 0.50, "retries": 0, "sha256_match": true},
+    {"id": "V3_2b", "desc": "6-Hop HS-to-HS: 8-Backend UNMODIFIED STOCK Tor HS Cluster <-> 2x Split-Guard UNMODIFIED STOCK Tor Client (ZERO extra client guards) w=64 pipe=2 2-4M 512MiB", "size_mib": 512, "wall_s": 25.17, "e2e_mbps": 170.64, "steady_mbps": 184.20, "peak1s_mbps": 302.46, "tor_cpu_cores": 0.38, "retries": 0, "sha256_match": true},
+    {"id": "V3_3a", "desc": "4x Split-Guard UNMODIFIED STOCK Tor 0.4.9.11 (opt-in 4 guards) Vanilla Conflux=0 w=64 pipe=2 2-4M 1GiB", "size_mib": 1024, "wall_s": 14.30, "e2e_mbps": 600.86, "steady_mbps": 608.21, "peak1s_mbps": 922.83, "tor_cpu_cores": 0.96, "retries": 2, "sha256_match": true},
+    {"id": "V3_3b", "desc": "6-Hop HS-to-HS: 8-Backend UNMODIFIED STOCK Tor HS Cluster <-> 4x Split-Guard UNMODIFIED STOCK Tor Client (opt-in 4 guards) w=80 pipe=2 2-4M 512MiB", "size_mib": 512, "wall_s": 19.44, "e2e_mbps": 220.89, "steady_mbps": 242.68, "peak1s_mbps": 431.61, "tor_cpu_cores": 0.66, "retries": 1, "sha256_match": true},
+    {"id": "V3_4", "desc": "8x Split-Guard UNMODIFIED STOCK Tor 0.4.9.11 (opt-in 8 guards) Vanilla Conflux=0 w=96 pipe=2 2-4M 1GiB", "size_mib": 1024, "wall_s": 13.94, "e2e_mbps": 616.17, "steady_mbps": 626.48, "peak1s_mbps": 1061.44, "tor_cpu_cores": 1.05, "retries": 2, "sha256_match": true},
+    {"id": "V2_4_PEAK", "desc": "8x Split-Guard UNMODIFIED STOCK Tor 0.4.9.11 peak 1s burst (1GiB)", "size_mib": 1024, "peak1s_mbps": 1223.33, "sha256_match": true},
+    {"id": "V4_2_RCLONE", "desc": "rclone-tor-iso v4 HTTP over 2x Split-Guard UNMODIFIED STOCK Tor (gate=4) 512MiB", "size_mib": 512, "wall_s": 23.35, "e2e_mbps": 183.95, "sha256_match": true},
+    {"id": "RCLONE_SFTP_OVERREAD_LOCAL", "desc": "Localhost internal-sftp 32 MiB multi-thread download (--multi-thread-streams 8 --multi-thread-chunk-size 2M --sftp-chunk-size 255k --sftp-concurrency 64)", "file_mib": 32.0, "stock_rclone_wire_mib": 219.29, "stock_amplification": 6.85, "patched_rclone_wire_mib": 32.07, "patched_amplification": 1.00}
+  ]
+}

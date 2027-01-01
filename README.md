@@ -24,9 +24,27 @@ Measured on bare-metal Qubes OS 4.3.2 (`Xen 4.19.5`, `kernel 6.18.51-1.qubes.fc4
 | Clearnet `rsync` over SSH (`-j 1` vs `-j 16`, 64x1 MiB) | `aes128-gcm`, `--whole-file` | `27.15` -> **`36.35 Mbps`** | 1 -> 16 | `10.6s` -> `6.1s` gw CPU | `0` |
 | Clearnet `rclone-tor-iso` HTTP `w=16` (`127.0.0.1:9050` vs direct `$GW:9149`) | 128 MiB SHA-256 verified | `22.38` -> **`31.45 Mbps`** | 16 | `22.7s` -> **`10.4s` ws CPU (-54%)** | `0` |
 
-Full raw JSON logs are in [`benchmarks/bare-metal-qubes-4.3.2/`](benchmarks/bare-metal-qubes-4.3.2/) and [`benchmarks/speed-breakthrough-lab/results.json`](benchmarks/speed-breakthrough-lab/results.json), and the per-VM CPU & crypto analysis is in [`docs/cpu-and-crypto-overhead.md`](docs/cpu-and-crypto-overhead.md).
+Full raw JSON logs are in [`benchmarks/bare-metal-qubes-4.3.2/`](benchmarks/bare-metal-qubes-4.3.2/), [`benchmarks/speed-breakthrough-lab/results.json`](benchmarks/speed-breakthrough-lab/results.json), and [`benchmarks/speed-breakthrough-lab/stock-tor-1g.json`](benchmarks/speed-breakthrough-lab/stock-tor-1g.json), and the per-VM CPU & crypto analysis is in [`docs/cpu-and-crypto-overhead.md`](docs/cpu-and-crypto-overhead.md).
 
-## Pushing Even Higher: Reaching ~50% of Clearnet Speed (`341.61 Mbps` Clearnet, `141.38 Mbps` 6-Hop HS-to-HS)
+## Pushing Even Higher — With ZERO Tor Code Modifications (`301–416 Mbps` Zero Extra Guards, `171 Mbps` 6-Hop HS, `616 Mbps / 1.22 Gbps` Peak Opt-In)
+
+Using **100% unmodified stock `/usr/bin/tor 0.4.9.11`** (zero Tor C patches, standard 3-hop Clearnet Exit and 6-hop v3 Onion Service circuits) with [`tools/fast-tor-get.go`](tools/fast-tor-get.go) (compiled Go zero-RTT HTTP/1.1 pipelining `--pipeline 2`, adaptive `2–4 MiB` chunks, per-proxy slow-circuit eviction, warm-only tail hedging, and instant `context` cancellation on completion):
+
+### Sustained 512 MiB / 1 GiB Results (100% Unmodified Stock `/usr/bin/tor 0.4.9.11`, SHA-256 Verified)
+
+Direct clearnet reference against the Go RAM HTTP server (8 streams, 512 MiB): `2,486.41 Mbps` (`296.40 MiB/s`).
+
+| Configuration (100% unmodified stock Tor `0.4.9.11`, zero hop reduction) | Size | Wall | End-to-End Rate | 1s Peak | Tor CPU | Notes |
+|---|---:|---:|---:|---:|---:|---|
+| **100% CLEAN stock 1x Tor (`0` torrc changes, `Conflux=auto`, `MaxPending=32`, `w=16`)** | `512 MiB` | `14.26s` | **`301.14 Mbps`** (`35.90 MiB/s`) | `400.92 Mbps` | `0.36` cores | `0` retries; Conflux uses both primary guards automatically |
+| **100% CLEAN stock 1x Tor (`0` torrc changes, `Conflux=auto`, `MaxPending=32`, `w=16`)** | `1 GiB` | `29.27s` | **`293.49 Mbps`** (`34.99 MiB/s`) | `360.98 Mbps` | `0.32` cores | Full 1 GiB sustained on untouched stock Tor |
+| **2x Split-Guard stock Tor (same 2 natural Primary Guards, ZERO extra guards), `Vanilla`, `w=36`** | `1 GiB` | `20.64s` | **`416.26 Mbps`** (`49.62 MiB/s`) | **`577.66 Mbps`** | `0.50` cores | `0` retries; 1 TCP conn/guard (`< DoSCircuitCreationMinConnections=2`) |
+| **6-Hop HS-to-HS: 8-Backend stock Tor HS Cluster <-> 2x Split-Guard stock Tor (`w=64`)** | `512 MiB` | `25.17s` | **`170.64 Mbps`** (`20.34 MiB/s`) | **`302.46 Mbps`** | `0.38` cores | **ZERO extra client guards; 28.7x single 6-hop circuit; `0` retries** |
+| **4x Split-Guard stock Tor (opt-in 4 guards), `Vanilla`, `w=64`** | `1 GiB` | `14.30s` | **`600.86 Mbps`** (`71.63 MiB/s`) | **`922.83 Mbps`** | `0.96` cores | Explicit guard trade-off `1-(1-f)^4` |
+| **6-Hop HS-to-HS: 8-Backend stock Tor HS Cluster <-> 4x Split-Guard stock Tor (`w=80`)** | `512 MiB` | `19.44s` | **`220.89 Mbps`** (`26.33 MiB/s`) | **`431.61 Mbps`** | `0.66` cores | Explicit opt-in 4-guard client ceiling |
+| **8x Split-Guard stock Tor (opt-in 8 guards), `Vanilla`, `w=96`** | `1 GiB` | `13.94s` | **`616.17 Mbps`** (`73.45 MiB/s`) | **`1,061–1,223 Mbps`** | `1.05` cores | **>1 Gbps 1s bursts on live 3-hop stock Tor** |
+| `rclone-tor-iso` v4 HTTP over 2x Split-Guard stock Tor (`gate=4`) | `512 MiB` | `23.35s` | **`183.95–207.74 Mbps`** | — | — | Keep-alive fixed via `DialContext` + `MIN_KIBS=300` |
+| `rclone-tor-iso` v4 SFTP Clearnet / 6-Hop HS (bounded `ReadAt` + dead-conn kill) | `128 MiB` | `24.2s` / `58.1s` | **`44.38`** / **`18.48 Mbps`** | — | — | Eliminates **6.85x** stock `rclone` SFTP `WriteTo` wire over-read (`219.29 -> 32.07 MiB` on 32 MiB file) |
 
 Further profiling against live Tor consensus parameters uncovered four additional bottlenecks limiting single-process bulk Tor transfers — and removing them pushed real 3-hop Clearnet transfers to **`341.61 Mbps`** (**49.0% of direct 696.9 Mbps clearnet speed** with **zero extra Entry Guards**) and 6-hop HS-to-HS v3 onion transfers to **`141.38 Mbps`**:
 
@@ -64,8 +82,8 @@ Testing stock Qubes OS 4.3.2 + Whonix 18 reproduced **five** interacting bottlen
    - **C Fix:** [`patches/tor-fix-exit-select-cubic-cpu.patch`](patches/tor-fix-exit-select-cubic-cpu.patch) hoists `ap_stream_wants_exit_attention()` out of the relay loop and deduplicates identical targets.
 2. **Qubes 500 MiB Boot-RAM Conntrack Ceiling (`nf_conntrack_max = 3584`):**
    Linux sizes `nf_conntrack_buckets` and `nf_conntrack_max` from initial boot RAM (`500 MiB` -> `3584`) and never resizes them when Xen balloons `sys-whonix` to 4 GiB. Under churn this causes `nf_conntrack: table full, dropping packet`, `libevent` `EPERM`, and `TransPort` `getsockopt()` `ENOENT`.
-3. **30s UDP Conntrack Expiry (`nf_conntrack_udp_timeout = 30`) vs Tor 60s CBT:**
-   Even when conntrack is not full (`207/65536`), any `DNSPort :5300` UDP reply taking `>30s` expires its conntrack entry and hits `whonix-firewall`'s `ct state invalid counter reject` -> `[warn] Warning from libevent: Error Operation not permitted (1) while writing response to port; dropping`.
+3. **30s UDP Conntrack Expiry (`nf_conntrack_udp_timeout = 30`) + Qubes-Whonix `DNSPort :5300` `sk_uid = 0` Reject Bug:**
+   Even when conntrack has ample free slots (`1021/65536`, `ct state invalid` delta `0`), `tor@default.service` starts `/usr/bin/tor` as `root`, and `tor/src/app/config/config.c:1952-1957` opens listeners (`DNSPort :5300`) *before* dropping privileges (`options_switch_id()` to `debian-tor`). Linux permanently stamps `sk_uid = 0` (`root`) on the `DNSPort` UDP socket (`/proc/net/udp` confirms `uid=0` while Tor runs as `debian-tor`). Unlike VirtualBox/KVM Whonix, Qubes-Whonix `whonix-gateway-firewall` sets `NON_TOR_GATEWAY=""`. When a UDP DNS reply arrives after its conntrack entry expires (`30s` default vs Tor's 60s CBT / 3x60s retry window), it misses `ct state established`, misses `meta skuid <debian-tor>` (`sk_uid == 0`), and hits the final catch-all `inet filter output counter reject` (`EPERM (1)`) -> `[warn] Warning from libevent: Error Operation not permitted (1) while writing response to port; dropping`. This especially impacts non-Whonix Qubes AppVMs (Fedora/Debian) routed through `sys-whonix`.
 4. **10s `TransPort` CLOSE Timeout (`nf_conntrack_tcp_timeout_close = 10`):**
    When Tor's main thread stalls and a redirected `TransPort :9040` socket waits >10s after client close/abort, `getsockopt(SOL_IP, SO_ORIGINAL_DST)` fails with `ENOENT` -> `[warn] getsockopt() failed: No such file or directory` / `Fetching original destination failed. Closing.`.
 5. **Workstation `systemd-socket-proxyd` FD Exhaustion at 169 Connections (`anon-ws-disable-stacked-tor`):**
@@ -79,7 +97,8 @@ Testing stock Qubes OS 4.3.2 + Whonix 18 reproduced **five** interacting bottlen
 - `tools/tor-socks-mux.py` - Zero-dependency local SOCKS5 isolator with `--max-concurrent-dials 4` (works around Tor `#40547` for unmodified clients), `per-conn` / `pool` modes, and comma-separated multi-upstream port round-robin.
 - `tools/socks5-proxycmd.py` - Zero-dependency SSH `ProxyCommand` / `RSYNC_CONNECT_PROG` helper with RFC 1929 `user:pw` isolation and full-duplex half-close handling.
 - `tools/parallel-rsync-tor.sh` - Byte-preserving (`--from0`) parallel multi-file `rsync` over Tor (SSH `aes128-gcm@openssh.com` for clearnet/HS, and `rsync://` daemon for low-CPU HS-to-HS over Tor v3 E2EE).
-- `tools/chunked-tor-transfer.py` - Work-stealing multi-circuit HTTP/HTTPS range downloader with strict HTTP 206 `Content-Range` validation, `--handshake-gate 4`, slow-circuit rotation, atomic output publish, and SHA-256 verification.
+- `tools/fast-tor-get.go` - Zero-dependency compiled Go pipelined (`--pipeline 2`), adaptive-chunk (`2–4 MiB`), warm-hedged, multi-proxy/multi-HS Tor downloader (`301 Mbps` on untouched stock 1x Tor, `416 Mbps` on 2x Split-Guard with zero extra guards, `171 Mbps` on 8-HS 6-hop).
+- `tools/chunked-tor-transfer.py` - Python zero-dependency work-stealing multi-circuit HTTP/HTTPS range downloader with strict HTTP 206 `Content-Range` validation, `--handshake-gate 4`, slow-circuit rotation, atomic output publish, and SHA-256 verification.
 - `patches/whonix-anon-ws-disable-stacked-tor-nofile.patch` - Upstream Whonix patch fixing the 169-connection `EMFILE` crash across the generator and all 11 shipped SOCKS `.service` units (control-port `9051` units untouched).
 - `patches/whonix-anon-gw-conntrack-defaults.patch` - Upstream Whonix patch setting `nf_conntrack_buckets=16384`, `nf_conntrack_max=65536`, `nf_conntrack_udp_timeout=120`, and `tcp_max_syn_backlog=4096`.
 - `patches/tor-fix-exit-select-cubic-cpu.patch` - Upstream Tor patch fixing `choose_good_exit_server_general()` (`tpo/core/tor#40547`).

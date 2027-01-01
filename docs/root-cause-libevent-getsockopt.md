@@ -57,12 +57,15 @@ While Tor's main thread is frozen inside `choose_good_exit_server_general()`:
 
 This warning comes from `libevent`'s `evdns` UDP server (`evdns_server_port_send_reply` in `libevent-2.1.so`), used by Tor's `DNSPort` (`:5300`), when `sendto()` fails with `EPERM (1)`.
 
-Two independent triggers were reproduced live on stock `sys-whonix`:
+Three distinct triggers were reproduced live on Qubes-Whonix `sys-whonix`:
 
-1. **Conntrack exhaustion (`3584/3584`):** Rapid stream churn fills `nf_conntrack` (`dmesg`: `nf_conntrack: table full, dropping packet`). Outgoing `DNSPort` UDP replies whose conntrack entry was dropped/evicted hit `whonix-firewall`'s `output` rule `ct state invalid counter reject` -> `EPERM (1)`.
-2. **UDP conntrack timeout expiry (`30s`) even with free conntrack slots:** Even with `nf_conntrack_max = 65536` (`207/65536` used), a `DNSPort` reply arriving after `>30s` (shorter than Tor's `60s` circuit build timeout) hits `ct state invalid counter reject` (`EPERM (1)`) in `whonix-firewall`.
+1. **Conntrack exhaustion (`3584/3584`):** Rapid stream churn fills `nf_conntrack` (`dmesg`: `nf_conntrack: table full, dropping packet`). Outgoing `DNSPort` UDP replies whose conntrack entry could not be created/evicted hit `whonix-firewall`'s `output` rule `ct state invalid counter reject` -> `EPERM (1)`.
+2. **UDP conntrack timeout expiry (`30s` default) + Qubes `NON_TOR_GATEWAY=""` + Tor `DNSPort` `sk_uid = 0` (`root`) bug:**
+   Even when `nf_conntrack` has ample headroom (`1021/65536`, `ct state invalid` delta `0`), `tor@default.service` starts `/usr/bin/tor` as `root`, and `tor/src/app/config/config.c:1952-1957` opens listeners (`options_start_listener_transaction()`) *before* dropping privileges (`options_switch_id()` to `debian-tor`). Linux permanently stamps `sk->sk_uid = 0` (`root`) on the `DNSPort :5300` UDP socket (`/proc/net/udp` confirms `uid = 0` while the Tor process runs as `debian-tor`, and `ss -lunpe` suppresses `uid:` when `uid == 0`).
+   On VirtualBox/KVM Whonix, `NON_TOR_GATEWAY` includes `10.152.152.0/24`, which masks this. On Qubes-Whonix (`whonix-gateway-firewall:105-108`), `NON_TOR_GATEWAY=""`. Therefore, whenever a `DNSPort` reply leaves after its UDP conntrack entry has expired (default `30s`, or even `120s` during 3x60s `Giving up` retries), it enters `inet filter output` as `ct state new`, misses `ct state established`, misses `meta skuid <debian-tor>` (because `sk_uid == 0`), and hits the final catch-all `counter reject` (`EPERM (1)`).
+3. **Client-side cause:** Transparent UDP DNS (`:53 -> :5300`) under heavy bursts (especially with `MaxClientCircuitsPending > 32` on unmodified Tor `0.4.9.11`, which triggers `#40547` stalls and 3x60s `Giving up` retries). Traffic using explicit `socks5h://` resolves hostnames inside SOCKS5 and never hits `DNSPort :5300`.
 
-Setting `nf_conntrack_buckets = 16384`, `nf_conntrack_max = 65536`, and `nf_conntrack_udp_timeout = 120` (plus preventing Tor main-thread CPU freezes) resolves both triggers.
+Setting `nf_conntrack_buckets = 16384`, `nf_conntrack_max = 65536`, `nf_conntrack_udp_timeout = 180` (covering Tor's full 3x60s retry window), keeping `MaxClientCircuitsPending = 32` on unmodified Tor `0.4.9.11` (unless all clients gate dials to `<= 4`), and using `socks5h://` resolves these triggers cleanly.
 
 ## 4. Exact Error #2: `getsockopt() failed: No such file or directory` / `Fetching original destination failed. Closing.`
 
