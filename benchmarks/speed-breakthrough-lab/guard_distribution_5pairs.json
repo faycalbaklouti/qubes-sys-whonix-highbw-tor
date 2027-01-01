@@ -1,0 +1,144 @@
+{
+  "methodology": "5 disjoint natural bandwidth-weighted Primary Guard pairs sampled without replacement from live Tor consensus (zero bw cutoff cherry-picking). Paired A/B: 1x Clean Stock Tor (Conflux=auto, KIST=default, MaxPending=32, w=16) vs 2x Split-Guard Stock Tor (same exact 2 guards, Schedulers Vanilla, Conflux=0, w=36), 512 MiB SHA-256 verified, 100% unmodified /usr/bin/tor 0.4.9.11.",
+  "pairs": [
+    {
+      "pair_id": 1,
+      "consensus_bw_weights": [
+        160000,
+        25000
+      ],
+      "clean_1x_stock": {
+        "rc": 0,
+        "wall_s": 26.18,
+        "e2e_mbps": 164.05,
+        "steady_mbps": 165.57,
+        "peak1s_mbps": 243.31,
+        "retries": 2
+      },
+      "split_2x_stock": {
+        "rc": 0,
+        "wall_s": 14.68,
+        "e2e_mbps": 292.62,
+        "steady_mbps": 298.4,
+        "peak1s_mbps": 462.55,
+        "retries": 1
+      },
+      "split_vs_clean_pct": 78.4
+    },
+    {
+      "pair_id": 2,
+      "consensus_bw_weights": [
+        81000,
+        70000
+      ],
+      "clean_1x_stock": {
+        "rc": 0,
+        "wall_s": 28.72,
+        "e2e_mbps": 149.55,
+        "steady_mbps": 150.79,
+        "peak1s_mbps": 212.28,
+        "retries": 3
+      },
+      "split_2x_stock": {
+        "rc": 0,
+        "wall_s": 20.56,
+        "e2e_mbps": 208.93,
+        "steady_mbps": 211.64,
+        "peak1s_mbps": 307.96,
+        "retries": 3
+      },
+      "split_vs_clean_pct": 39.7
+    },
+    {
+      "pair_id": 3,
+      "consensus_bw_weights": [
+        340000,
+        140000
+      ],
+      "clean_1x_stock": {
+        "rc": 0,
+        "wall_s": 17.08,
+        "e2e_mbps": 251.48,
+        "steady_mbps": 254.95,
+        "peak1s_mbps": 384.71,
+        "retries": 3
+      },
+      "split_2x_stock": {
+        "rc": 0,
+        "wall_s": 11.51,
+        "e2e_mbps": 373.04,
+        "steady_mbps": 380.62,
+        "peak1s_mbps": 627.7,
+        "retries": 3
+      },
+      "split_vs_clean_pct": 48.3
+    },
+    {
+      "pair_id": 4,
+      "consensus_bw_weights": [
+        75000,
+        57000
+      ],
+      "clean_1x_stock": {
+        "rc": 0,
+        "wall_s": 21.08,
+        "e2e_mbps": 203.76,
+        "steady_mbps": 206.68,
+        "peak1s_mbps": 301.43,
+        "retries": 3
+      },
+      "split_2x_stock": {
+        "rc": 0,
+        "wall_s": 15.65,
+        "e2e_mbps": 274.37,
+        "steady_mbps": 278.95,
+        "peak1s_mbps": 472.85,
+        "retries": 1
+      },
+      "split_vs_clean_pct": 34.7
+    },
+    {
+      "pair_id": 5,
+      "consensus_bw_weights": [
+        27000,
+        64000
+      ],
+      "clean_1x_stock": {
+        "rc": 0,
+        "wall_s": 16.51,
+        "e2e_mbps": 260.21,
+        "steady_mbps": 264.12,
+        "peak1s_mbps": 383.83,
+        "retries": 4
+      },
+      "split_2x_stock": {
+        "rc": 0,
+        "wall_s": 14.06,
+        "e2e_mbps": 305.42,
+        "steady_mbps": 312.02,
+        "peak1s_mbps": 505.62,
+        "retries": 3
+      },
+      "split_vs_clean_pct": 17.4
+    }
+  ],
+  "summary": {
+    "clean_1x_e2e_mbps": {
+      "min": 149.55,
+      "median": 203.76,
+      "mean": 205.81,
+      "max": 260.21
+    },
+    "split_2x_e2e_mbps": {
+      "min": 208.93,
+      "median": 292.62,
+      "mean": 290.88,
+      "max": 373.04
+    },
+    "split_vs_clean_pct": {
+      "min": 17.4,
+      "median": 39.7,
+      "max": 78.4
+    }
+  }
+}

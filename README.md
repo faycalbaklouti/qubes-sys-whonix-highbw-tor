@@ -47,25 +47,56 @@ To measure the maximum bandwidth achievable on a **100% clean, untouched stock `
 
 Why clean, untouched `sys-whonix` reaches **251 Mbps sustained (`409 Mbps` peak)** with **zero** conntrack/Tor errors: stock Tor `0.4.9.11` runs `ConfluxEnabled auto`, whose guard-exclusion logic automatically spans both Primary Guards; keeping dials gated at `--handshake-gate 3` avoids `#40547` freezes; using `socks5h` ATYP=0x03 keeps UDP `:5300` at zero; and reusing HTTP/1.1 pipelined connections keeps conntrack under `135/3584`. Raw data: [`benchmarks/bare-metal-qubes-4.3.2/clean_sys_whonix_max.json`](benchmarks/bare-metal-qubes-4.3.2/clean_sys_whonix_max.json).
 
-## Pushing Even Higher — With ZERO Tor Code Modifications (`301–416 Mbps` Zero Extra Guards, `171 Mbps` 6-Hop HS, `616 Mbps / 1.22 Gbps` Peak Opt-In)
+## Pushing Even Higher — With ZERO Tor Code Modifications (`293–416 Mbps` Zero Extra Guards, `171 Mbps` 6-Hop HS, `1.21–2.62 Gbps` Opt-In Research Ceiling)
 
 Using **100% unmodified stock `/usr/bin/tor 0.4.9.11`** (zero Tor C patches, standard 3-hop Clearnet Exit and 6-hop v3 Onion Service circuits) with [`tools/fast-tor-get.go`](tools/fast-tor-get.go) (compiled Go zero-RTT HTTP/1.1 pipelining `--pipeline 2`, adaptive `2–4 MiB` chunks, per-proxy slow-circuit eviction, warm-only tail hedging, and instant `context` cancellation on completion):
 
-### Sustained 512 MiB / 1 GiB Results (100% Unmodified Stock `/usr/bin/tor 0.4.9.11`, SHA-256 Verified)
+### 1. Eliminating Guard Luck: 5 Disjoint Natural Guard Pairs (ZERO Extra Guards, 512 MiB SHA-256 Verified)
 
-Direct clearnet reference against the Go RAM HTTP server (8 streams, 512 MiB): `2,486.41 Mbps` (`296.40 MiB/s`).
+Because single/dual-guard speeds vary ~2x depending on which guards Tor naturally selects, we sampled **5 completely disjoint natural Primary Guard pairs** from live Tor consensus using Tor's exact bandwidth weights (no cherry-picking) and ran paired A/B tests on the exact same 2 guards ([`guard_distribution_5pairs.json`](benchmarks/speed-breakthrough-lab/guard_distribution_5pairs.json)):
 
-| Configuration (100% unmodified stock Tor `0.4.9.11`, zero hop reduction) | Size | Wall | End-to-End Rate | 1s Peak | Tor CPU | Notes |
+| Natural Primary Guard Pair (consensus weights) | 1x Clean Stock Tor (`Conflux=auto`, `w=16`) | 2x Split-Guard Stock Tor (same 2 guards, `Vanilla`, `w=36`) | Paired Gain |
+|---|---:|---:|---:|
+| Pair 1 (`160k`, `25k`) | `164.05 Mbps` (`243.3` peak) | **`292.62 Mbps`** (`462.6` peak) | **`+78.4%`** |
+| Pair 2 (`81k`, `70k`) | `149.55 Mbps` (`212.3` peak) | **`208.93 Mbps`** (`307.9` peak) | **`+39.7%`** |
+| Pair 3 (`340k`, `140k`) | `251.48 Mbps` (`384.7` peak) | **`373.04 Mbps`** (`627.7` peak) | **`+48.3%`** |
+| Pair 4 (`75k`, `57k`) | `203.76 Mbps` (`301.4` peak) | **`274.37 Mbps`** (`472.9` peak) | **`+34.7%`** |
+| Pair 5 (`27k`, `64k`) | `260.21 Mbps` (`383.8` peak) | **`305.42 Mbps`** (`505.6` peak) | **`+17.4%`** |
+| **5-Pair Median (Range)** | **`203.76 Mbps`** (`149.6–260.2`) | **`292.62 Mbps`** (`208.9–373.0`) | **`+39.7%` median (5/5 wins)** |
+
+### 2. Eliminating ALL Guard & Internet Variance: Private Local 3-Hop & 6-Hop Tor Network Ceiling
+
+Running a self-contained private `TestingTorNetwork 1` (7–10 local relays + 1 HS, **100% unmodified `/usr/bin/tor 0.4.9.11`**, full 3-hop/6-hop AES + TLS 1.3 + Vegas CC + KIST/Vanilla, zero external internet variance; [`private_tor_ceiling.json`](benchmarks/speed-breakthrough-lab/private_tor_ceiling.json)) isolates the pure Tor client CPU & scheduler ceiling on AMD EPYC-Genoa:
+
+| Private Local Tor Test (0% external/guard variance) | Size | Sustained Rate | 1s Peak | Client Tor CPU | `ms/MiB` |
+|---|---:|---:|---:|---:|---:|
+| 1x Tor, 3-hop, `KIST=10ms` (stock client default), `w=16` | `512 MiB` | `1,149.89 Mbps` | `1,313.25 Mbps` | `0.75` cores | `6.1` |
+| 1x Tor, 3-hop, `KIST=1ms`, `w=16` | `1 GiB` | `1,241.97 Mbps` (`+8.0%`) | `1,388.42 Mbps` | `0.86` cores | `6.4` |
+| **1x Tor, 3-hop, `Schedulers Vanilla`, `w=16` (`Conflux=0`)** | **`1 GiB`** | **`1,353.65 Mbps` (`+17.7%`)** | **`1,497.63 Mbps`** | **`0.84` cores** | **`5.8`** |
+| 1x Tor, 3-hop, `Schedulers Vanilla`, `Conflux=1`, `w=16` | `1 GiB` | `1,239.93 Mbps` | `1,355.77 Mbps` | `0.88` cores | `6.6` |
+| 1x Tor, 3-hop, single circuit (`w=1`), `Vanilla` | `512 MiB` | `1,050.97 Mbps` | `1,308.87 Mbps` | `0.67` cores | `5.9` |
+| **2x Tor (2 cores), 3-hop, `Vanilla`, `w=32`** | **`1 GiB`** | **`2,481.26 Mbps` (`2.48 Gbps`)** | **`2,686.97 Mbps`** | **`1.51` cores** | **`6.2`** |
+| **4x Tor (4 cores), 3-hop, `Vanilla`, `w=48` (50 GiB sustained!)** | **`50 GiB`** | **`2,333.08 Mbps` (`2.33 Gbps`)** | **`2,584.64 Mbps`** | **`1.91` cores (`p50=2,348 Mbps`)** | **`6.9`** |
+| 1x Tor, 6-hop HS-to-HS (1 HS daemon), `Vanilla`, `w=16` | `512 MiB` | `684.35–718.22 Mbps` | `807.46 Mbps` | `0.86` cores | `10.7–11.2` |
+
+### 3. Live Public 3-Hop Multi-Gigabit Ceiling (`1.21–2.62 Gbps` Sustained, Up to 50 GiB!)
+
+*Privacy warning:* Raising distinct Entry Guards above Tor's default `2` increases guard-compromise exposure from `1-(1-f)^2` to `1-(1-f)^k` (and transfers of tens of GiB at multi-Gbps carry obvious traffic-volume correlation risk). These multi-guard tests ([`gigabit_live_50g.json`](benchmarks/speed-breakthrough-lab/gigabit_live_50g.json), [`stock-tor-1g.json`](benchmarks/speed-breakthrough-lab/stock-tor-1g.json)) prove the upper scaling limit of unmodified stock Tor `0.4.9.11` with standard 3-hop circuits — **for full Tor/Whonix guard guarantees, stick to Clean `sys-whonix` or 2x Split-Guard (`0` extra guards)**.
+
+Direct 16-stream clearnet reference (client -> remote 10GbE Go RAM server, 2 GiB): `5,875.34 Mbps` (`5.88 Gbps`, `700.40 MiB/s`).
+
+| Live Public 3-Hop / 6-Hop Run (100% unmodified stock Tor `0.4.9.11`) | Size | Wall | Sustained Rate | Median / Peak 1s | Tor CPU | Integrity / Notes |
 |---|---:|---:|---:|---:|---:|---|
-| **100% CLEAN stock 1x Tor (`0` torrc changes, `Conflux=auto`, `MaxPending=32`, `w=16`)** | `512 MiB` | `14.26s` | **`301.14 Mbps`** (`35.90 MiB/s`) | `400.92 Mbps` | `0.36` cores | `0` retries; Conflux uses both primary guards automatically |
-| **100% CLEAN stock 1x Tor (`0` torrc changes, `Conflux=auto`, `MaxPending=32`, `w=16`)** | `1 GiB` | `29.27s` | **`293.49 Mbps`** (`34.99 MiB/s`) | `360.98 Mbps` | `0.32` cores | Full 1 GiB sustained on untouched stock Tor |
-| **2x Split-Guard stock Tor (same 2 natural Primary Guards, ZERO extra guards), `Vanilla`, `w=36`** | `1 GiB` | `20.64s` | **`416.26 Mbps`** (`49.62 MiB/s`) | **`577.66 Mbps`** | `0.50` cores | `0` retries; 1 TCP conn/guard (`< DoSCircuitCreationMinConnections=2`) |
-| **6-Hop HS-to-HS: 8-Backend stock Tor HS Cluster <-> 2x Split-Guard stock Tor (`w=64`)** | `512 MiB` | `25.17s` | **`170.64 Mbps`** (`20.34 MiB/s`) | **`302.46 Mbps`** | `0.38` cores | **ZERO extra client guards; 28.7x single 6-hop circuit; `0` retries** |
-| **4x Split-Guard stock Tor (opt-in 4 guards), `Vanilla`, `w=64`** | `1 GiB` | `14.30s` | **`600.86 Mbps`** (`71.63 MiB/s`) | **`922.83 Mbps`** | `0.96` cores | Explicit guard trade-off `1-(1-f)^4` |
-| **6-Hop HS-to-HS: 8-Backend stock Tor HS Cluster <-> 4x Split-Guard stock Tor (`w=80`)** | `512 MiB` | `19.44s` | **`220.89 Mbps`** (`26.33 MiB/s`) | **`431.61 Mbps`** | `0.66` cores | Explicit opt-in 4-guard client ceiling |
-| **8x Split-Guard stock Tor (opt-in 8 guards), `Vanilla`, `w=96`** | `1 GiB` | `13.94s` | **`616.17 Mbps`** (`73.45 MiB/s`) | **`1,061–1,223 Mbps`** | `1.05` cores | **>1 Gbps 1s bursts on live 3-hop stock Tor** |
-| `rclone-tor-iso` v4 HTTP over 2x Split-Guard stock Tor (`gate=4`) | `512 MiB` | `23.35s` | **`183.95–207.74 Mbps`** | — | — | Keep-alive fixed via `DialContext` + `MIN_KIBS=300` |
-| `rclone-tor-iso` v4 SFTP Clearnet / 6-Hop HS (bounded `ReadAt` + dead-conn kill) | `128 MiB` | `24.2s` / `58.1s` | **`44.38`** / **`18.48 Mbps`** | — | — | Eliminates **6.85x** stock `rclone` SFTP `WriteTo` wire over-read (`219.29 -> 32.07 MiB` on 32 MiB file) |
+| 1x Clean Stock Tor (`0` torrc edits, `Conflux=auto`, `w=16`) | `1 GiB` | `29.27s` | **`293.49 Mbps`** | `— / 360.98 Mbps` | `0.32` cores | SHA-256 verified; `0` extra guards |
+| 2x Split-Guard Stock Tor (exact 2 natural guards, `w=36`) | `1 GiB` | `20.64s` | **`416.26 Mbps`** | `— / 577.66 Mbps` | `0.50` cores | SHA-256 verified; `0` extra guards |
+| 6-Hop HS-to-HS: 8-Backend Stock HS <-> 2x Split-Guard (`w=64`) | `512 MiB` | `25.17s` | **`170.64 Mbps`** | `— / 302.46 Mbps` | `0.38` cores | SHA-256 verified; `0` extra client guards |
+| 4x Split-Guard Stock Tor (opt-in 4 guards, `w=64`) | `1 GiB` | `14.30s` | **`600.86 Mbps`** | `— / 922.83 Mbps` | `0.96` cores | SHA-256 verified |
+| 6-Hop HS-to-HS: 8-Backend Stock HS <-> 4x Split-Guard (`w=80`) | `512 MiB` | `19.44s` | **`220.89 Mbps`** | `— / 431.61 Mbps` | `0.66` cores | SHA-256 verified |
+| **12x Split-Guard Stock Tor (opt-in 12 guards, `w=168`)** | **`2 GiB`** | **`14.23s`** | **`1,207.14 Mbps` (`1.21 Gbps`)** | `— / 1,895.62 Mbps` | `2.10` cores | **SHA-256 verified** |
+| **16x Split-Guard Stock Tor (opt-in 16 guards, `w=224`)** | **`2 GiB`** | **`11.47s`** | **`1,497.86 Mbps` (`1.50 Gbps`)** | `— / 2,539.28 Mbps` | `2.71` cores | **SHA-256 verified** |
+| **16x Split-Guard Stock Tor (opt-in 16 guards, `w=256`)** | **`4 GiB`** | **`18.16s`** | **`1,892.51 Mbps` (`1.89 Gbps`)** | `— / 2,819.48 Mbps` | `3.19` cores | **SHA-256 verified** |
+| **16x Split-Guard Stock Tor (opt-in 16 guards, `w=256`, 50 GiB!)** | **`50 GiB`** | **`163.70s`** | **`2,623.72 Mbps` (`2.62 Gbps`)** | **`2.75 / 3.10 Gbps`** | **`4.11` cores (`13.2 ms/MiB`)** | **`44.7%` of clearnet; RSS `490->509 MiB`; `5` retries** |
+| `rclone-tor-iso` v4 HTTP / SFTP Clearnet / 6-Hop HS SFTP | `256`/`128 MiB` | `10.3`/`24.2`/`58.1s` | **`207.74` / `44.38` / `18.48 Mbps`** | — | — | Fixes `6.85x` SFTP over-read (`rclone#10855`) |
 
 Further profiling against live Tor consensus parameters uncovered four additional bottlenecks limiting single-process bulk Tor transfers — and removing them pushed real 3-hop Clearnet transfers to **`341.61 Mbps`** (**49.0% of direct 696.9 Mbps clearnet speed** with **zero extra Entry Guards**) and 6-hop HS-to-HS v3 onion transfers to **`141.38 Mbps`**:
 

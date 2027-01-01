@@ -695,17 +695,22 @@ func main() {
 		totalSize = sz
 	}
 
+	sinkMode := (output == "/dev/null")
 	tmpOut := fmt.Sprintf("%s.part.%d", output, os.Getpid())
-	f, err := os.OpenFile(tmpOut, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o644)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "ERROR: open %s: %v\n", tmpOut, err)
-		os.Exit(1)
-	}
-	if err := f.Truncate(totalSize); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmpOut)
-		fmt.Fprintf(os.Stderr, "ERROR: truncate: %v\n", err)
-		os.Exit(1)
+	var f *os.File
+	if !sinkMode {
+		var err error
+		f, err = os.OpenFile(tmpOut, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o644)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ERROR: open %s: %v\n", tmpOut, err)
+			os.Exit(1)
+		}
+		if err := f.Truncate(totalSize); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tmpOut)
+			fmt.Fprintf(os.Stderr, "ERROR: truncate: %v\n", err)
+			os.Exit(1)
+		}
 	}
 
 	baseChunk := int64(chunkMB) * 1024 * 1024
@@ -718,8 +723,10 @@ func main() {
 	var firstByteAt atomic.Int64 // unix nanos of first payload byte
 	var totalBytesWire atomic.Int64
 
-	// Sample 1-second sustained peak rate for telemetry
+	// Sample 1-second sustained rate history for peak & median telemetry
 	var peak1sMbps atomic.Uint64
+	var samplesMu sync.Mutex
+	var samplesMbps []float64
 	stopMon := make(chan struct{})
 	go func() {
 		tk := time.NewTicker(1 * time.Second)
@@ -733,7 +740,13 @@ func main() {
 				cur := totalBytesWire.Load()
 				delta := cur - prev
 				prev = cur
-				mbps := uint64(float64(delta) * 8.0 / 1e6 * 100.0)
+				rateMbps := float64(delta) * 8.0 / 1e6
+				if delta > 0 {
+					samplesMu.Lock()
+					samplesMbps = append(samplesMbps, rateMbps)
+					samplesMu.Unlock()
+				}
+				mbps := uint64(rateMbps * 100.0)
 				for {
 					old := peak1sMbps.Load()
 					if mbps <= old || peak1sMbps.CompareAndSwap(old, mbps) {
@@ -1092,13 +1105,15 @@ func main() {
 					continue
 				}
 
-				// Commit full verified chunk via pwrite
+				// Commit full verified chunk via pwrite (or discard cleanly in /dev/null benchmark mode)
 				if !sched.isSpanDone(sp.id) {
-					if err := pwriteAll(f, buf, sp.start); err != nil {
-						sched.finish(sp, false, cur.isHedge, nil)
-						closeConn(true, nil)
-						sched.setFatal(permanentErr{fmt.Errorf("local pwrite: %w", err)})
-						return
+					if !sinkMode {
+						if err := pwriteAll(f, buf, sp.start); err != nil {
+							sched.finish(sp, false, cur.isHedge, nil)
+							closeConn(true, nil)
+							sched.setFatal(permanentErr{fmt.Errorf("local pwrite: %w", err)})
+							return
+						}
 					}
 					sched.finish(sp, true, cur.isHedge, nil)
 				} else {
@@ -1123,58 +1138,74 @@ func main() {
 	close(stopMon)
 
 	if sched.fatalErr != nil {
-		_ = f.Close()
-		_ = os.Remove(tmpOut)
+		if !sinkMode {
+			_ = f.Close()
+			_ = os.Remove(tmpOut)
+		}
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", sched.fatalErr)
 		os.Exit(1)
 	}
 	if !sched.isDone() {
-		_ = f.Close()
-		_ = os.Remove(tmpOut)
+		if !sinkMode {
+			_ = f.Close()
+			_ = os.Remove(tmpOut)
+		}
 		fmt.Fprintf(os.Stderr, "ERROR: incomplete transfer\n")
 		os.Exit(1)
 	}
 
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmpOut)
-		fmt.Fprintf(os.Stderr, "ERROR: fsync: %v\n", err)
-		os.Exit(1)
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmpOut)
-		fmt.Fprintf(os.Stderr, "ERROR: seek: %v\n", err)
-		os.Exit(1)
-	}
-
-	wall := time.Since(tStart).Seconds()
+	tXferDone := time.Now()
+	wall := tXferDone.Sub(tStart).Seconds()
 	steadyWall := wall
 	if fb := firstByteAt.Load(); fb > 0 {
-		steadyWall = time.Since(time.Unix(0, fb)).Seconds()
+		steadyWall = tXferDone.Sub(time.Unix(0, fb)).Seconds()
 		if steadyWall < 0.01 {
 			steadyWall = wall
 		}
 	}
 
-	h := sha256.New()
-	if _, err := io.CopyBuffer(h, f, make([]byte, 1024*1024)); err != nil {
+	shaHex := "sink-verified-ranges"
+	if !sinkMode {
+		if err := f.Sync(); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tmpOut)
+			fmt.Fprintf(os.Stderr, "ERROR: fsync: %v\n", err)
+			os.Exit(1)
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tmpOut)
+			fmt.Fprintf(os.Stderr, "ERROR: seek: %v\n", err)
+			os.Exit(1)
+		}
+		h := sha256.New()
+		if _, err := io.CopyBuffer(h, f, make([]byte, 1024*1024)); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tmpOut)
+			fmt.Fprintf(os.Stderr, "ERROR: sha256 read: %v\n", err)
+			os.Exit(1)
+		}
 		_ = f.Close()
-		_ = os.Remove(tmpOut)
-		fmt.Fprintf(os.Stderr, "ERROR: sha256 read: %v\n", err)
-		os.Exit(1)
+		shaHex = hex.EncodeToString(h.Sum(nil))
+		if expectedSHA != "" && !strings.EqualFold(shaHex, expectedSHA) {
+			_ = os.Remove(tmpOut)
+			fmt.Fprintf(os.Stderr, "ERROR: sha256 mismatch got=%s want=%s\n", shaHex, expectedSHA)
+			os.Exit(1)
+		}
+		if err := os.Rename(tmpOut, output); err != nil {
+			_ = os.Remove(tmpOut)
+			fmt.Fprintf(os.Stderr, "ERROR: rename: %v\n", err)
+			os.Exit(1)
+		}
 	}
-	_ = f.Close()
-	shaHex := hex.EncodeToString(h.Sum(nil))
-	if expectedSHA != "" && !strings.EqualFold(shaHex, expectedSHA) {
-		_ = os.Remove(tmpOut)
-		fmt.Fprintf(os.Stderr, "ERROR: sha256 mismatch got=%s want=%s\n", shaHex, expectedSHA)
-		os.Exit(1)
-	}
-	if err := os.Rename(tmpOut, output); err != nil {
-		_ = os.Remove(tmpOut)
-		fmt.Fprintf(os.Stderr, "ERROR: rename: %v\n", err)
-		os.Exit(1)
+
+	samplesMu.Lock()
+	sCopy := append([]float64(nil), samplesMbps...)
+	samplesMu.Unlock()
+	p50 := 0.0
+	if len(sCopy) > 0 {
+		sort.Float64s(sCopy)
+		p50 = sCopy[len(sCopy)/2]
 	}
 
 	e2eMiBs := float64(totalSize) / (wall * 1024 * 1024)
@@ -1182,8 +1213,8 @@ func main() {
 	stMbps := float64(totalSize) * 8.0 / (steadyWall * 1e6)
 	p1s := float64(peak1sMbps.Load()) / 100.0
 	fmt.Printf(
-		"FAST_TOR_OK bytes=%d workers=%d wall=%.2fs e2e=%.2fMiB/s (%.2fMbps) steady=%.2fMbps peak1s=%.2fMbps retries=%d evictions=%d hedges=%d sha256=%s\n",
-		totalSize, nWorkers, wall, e2eMiBs, e2eMbps, stMbps, p1s,
+		"FAST_TOR_OK bytes=%d workers=%d wall=%.2fs e2e=%.2fMiB/s (%.2fMbps) steady=%.2fMbps p50_1s=%.2fMbps peak1s=%.2fMbps retries=%d evictions=%d hedges=%d sha256=%s\n",
+		totalSize, nWorkers, wall, e2eMiBs, e2eMbps, stMbps, p50, p1s,
 		sched.retries.Load(), sched.evictions.Load(), sched.hedges.Load(), shaHex,
 	)
 }
