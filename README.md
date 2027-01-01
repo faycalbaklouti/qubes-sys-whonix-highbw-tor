@@ -24,7 +24,35 @@ Measured on bare-metal Qubes OS 4.3.2 (`Xen 4.19.5`, `kernel 6.18.51-1.qubes.fc4
 | Clearnet `rsync` over SSH (`-j 1` vs `-j 16`, 64x1 MiB) | `aes128-gcm`, `--whole-file` | `27.15` -> **`36.35 Mbps`** | 1 -> 16 | `10.6s` -> `6.1s` gw CPU | `0` |
 | Clearnet `rclone-tor-iso` HTTP `w=16` (`127.0.0.1:9050` vs direct `$GW:9149`) | 128 MiB SHA-256 verified | `22.38` -> **`31.45 Mbps`** | 16 | `22.7s` -> **`10.4s` ws CPU (-54%)** | `0` |
 
-Full raw JSON logs are in [`benchmarks/bare-metal-qubes-4.3.2/`](benchmarks/bare-metal-qubes-4.3.2/), and the per-VM CPU & crypto analysis is in [`docs/cpu-and-crypto-overhead.md`](docs/cpu-and-crypto-overhead.md).
+Full raw JSON logs are in [`benchmarks/bare-metal-qubes-4.3.2/`](benchmarks/bare-metal-qubes-4.3.2/) and [`benchmarks/speed-breakthrough-lab/results.json`](benchmarks/speed-breakthrough-lab/results.json), and the per-VM CPU & crypto analysis is in [`docs/cpu-and-crypto-overhead.md`](docs/cpu-and-crypto-overhead.md).
+
+## Pushing Even Higher: Reaching ~50% of Clearnet Speed (`341.61 Mbps` Clearnet, `141.38 Mbps` 6-Hop HS-to-HS)
+
+Further profiling against live Tor consensus parameters uncovered four additional bottlenecks limiting single-process bulk Tor transfers — and removing them pushed real 3-hop Clearnet transfers to **`341.61 Mbps`** (**49.0% of direct 696.9 Mbps clearnet speed** with **zero extra Entry Guards**) and 6-hop HS-to-HS v3 onion transfers to **`141.38 Mbps`**:
+
+1. **Split-Guard 1-per-Primary-Guard Architecture (avoids Guard DoS throttling + doubles Guard bandwidth with ZERO extra guards):**
+   Live Tor consensus enforces `DoSCircuitCreationEnabled=1`, `DoSCircuitCreationMinConnections=2`, `DoSCircuitCreationBurst=60`, `DoSCircuitCreationRate=2`, and `guard-n-primary-guards-to-use=2`. Running `N` Tor daemons all connected to the *same* Guard opens `>=2` concurrent TCP connections to that Guard and trips the Guard's circuit-creation DoS rate limiter (2 circ/s). Instead, [`configs/sys-whonix/multi-instance-tor.sh`](configs/sys-whonix/multi-instance-tor.sh) launches **2 Tor daemons pinned 1-to-1 to your 2 existing Primary Guards** (Daemon 0 -> Guard #1 on Core 0, Daemon 1 -> Guard #2 on Core 1): zero extra guards, only 1 TCP connection per Guard (`< 2`), 2 CPU cores in parallel, and both Primary Guard uplinks active simultaneously (`222.71 Mbps` -> **`341.61 Mbps`**).
+2. **`KISTSchedRunInterval 1` (client KIST fallback fix):**
+   Live Tor consensus sets `KISTSchedRunInterval=3` for relays, but leaves `KISTSchedRunIntervalClient` unset, so clients fall back to `10 ms` (`scheduler_kist.c:828`). Lowering `KISTSchedRunInterval 1` (or `Schedulers Vanilla`) raised single-guard 256 MiB throughput from `222.71` -> `234.69` (`+5.4%`) / `239.94 Mbps` (`+7.7%`) with zero privacy change.
+3. **Active Slow-Circuit Eviction + Speculative Tail Hedging (`tools/chunked-tor-transfer.py`):**
+   Tor relay bandwidth is heavy-tailed; one 200 KiB/s exit drags a 300 Mbps transfer down to 10-20 Mbps. Evicting circuits slower than `max(min_kibs, 25% of peer median)` after 3s and racing idle fast circuits on the final in-flight chunks completely eliminates slow-relay tail stalls (`0` retries, SHA-256 verified).
+4. **Horizontal HS Scaling (Onionbalance v3 / Multi-Backend HS Cluster) for 6-Hop HS-to-HS:**
+   A single v3 Onion Service daemon is capped by 1 server-side Guard and 1 server-side CPU core (~30-44 Mbps). Striping across **4 independent 6-hop v3 Onion Service backends** (the official Onionbalance v3 horizontal scaling model) paired with a 2x Split-Guard client (zero extra client guards!) jumped 256 MiB 6-hop HS-to-HS from `30.67 Mbps` -> **`141.38 Mbps` (`16.85 MiB/s`, 24x single-circuit, `0` retries)**.
+
+### Live Speed-Breakthrough Matrix (256 MiB SHA-256 Verified, 10GbE Cross-Provider Clearnet Ref: `696.85 Mbps`)
+
+| Configuration (standard 3-hop exit / 6-hop `.onion`, zero hop reduction) | Wall (256 MiB) | End-to-End Rate | % of Clearnet | Notes |
+|---|---:|---:|---:|---|
+| Direct Clearnet (`curl`, no Tor) | `3.08s` | `696.85 Mbps` (`83.07 MiB/s`) | `100%` | Cross-provider baseline |
+| 1x Guard, `KIST=10ms` (stock client fallback), `w=24` hedged | `9.64s` | `222.71 Mbps` (`26.55 MiB/s`) | `32.0%` | `0` retries |
+| 1x Guard, `KIST=1ms`, `w=24` hedged | `9.15s` | `234.69 Mbps` (`27.98 MiB/s`) | `33.7%` | `+5.4%`, `0` retries |
+| 1x Guard, `Schedulers Vanilla`, `w=24` hedged | `8.95s` | `239.94 Mbps` (`28.60 MiB/s`) | `34.4%` | `+7.7%`, `0` retries |
+| **2x Split-Guard (ZERO extra guards, 1 conn/guard), `KIST=1ms`, `w=32` hedged** | **`6.29s`** | **`341.61 Mbps`** (`40.72 MiB/s`) | **`49.0%`** | **Same 2 primary guards as stock Tor; `0` retries** |
+| **4x Split-Guard (opt-in 4 guards, 4 cores), `KIST=1ms`, `w=64` hedged** | **`4.87s`** | **`440.69 Mbps`** (`52.53 MiB/s`) | **`63.2%`** | **Opt-in guard-exposure trade-off `1-(1-f)^4`; `0` retries** |
+| 8x Split-Guard (opt-in 8 guards, 8 cores), `KIST=1ms`, `w=96` hedged | `5.43s` | `395.73 Mbps` (`47.17 MiB/s`) | `56.8%` | Diminishing returns past 4 guards |
+| **6-Hop HS-to-HS: 4-Backend Multi-HS (Onionbalance arch) <-> 2x Split-Guard Client (`w=48`)** | **`15.19s`** | **`141.38 Mbps`** (`16.85 MiB/s`) | — | **ZERO extra client guards; 24x single 6-hop circuit; `0` retries** |
+| **`rclone-tor-iso` v4 HTTP (keep-alive ON via `DialContext` + 2x Split-Guard + `MIN_KIBS=300`)** | **`10.34s`** | **`207.74 Mbps`** (`24.77 MiB/s`) | **`29.8%`** | **6.6x faster than v1 (`31.45 Mbps`); SHA-256 verified** |
+| **`rclone-tor-iso` v4 SFTP Clearnet / 6-Hop HS (bounded `ReadAt` + dead-conn kill, 128 MiB)** | `24.2s` / `58.1s` | **`44.38`** / **`18.48 Mbps`** | — | **3.0x Clearnet (`14.72`) & 3.45x HS (`5.36`); SHA-256 verified** |
 
 ## Root Causes Found Under 100-Circuit Load
 
@@ -92,20 +120,29 @@ rclone copy remote:path/ ./local/ \
   --multi-thread-streams 16 --transfers 16
 ```
 
-### 2. Patched `rclone` (Zero External Proxy Process)
+### 2. Patched `rclone` (Keep-Alive Circuit Reuse + Bounded SFTP + Slow-Circuit Eviction)
 
-With `patches/rclone-socks5-isolate.patch` applied to upstream `rclone` (v1.77+):
+With `patches/rclone-socks5-isolate.patch` applied to upstream `rclone` (v1.77+), leave HTTP keep-alive **enabled** (do not pass `--disable-http-keep-alives`) so fast Tor circuits stay warm across chunks while `RCLONE_TOR_MIN_KIBS` evicts and replaces slow ones (`207.74 Mbps` HTTP, `44.38 Mbps` Clearnet SFTP, `18.48 Mbps` 6-hop HS-to-HS SFTP):
 
 ```bash
 GW=$(qubesdb-read /qubes-gateway)
-rclone copy remote:path/ ./local/ \
-  --sftp-socks-proxy "slot__POOL_16__:run__RUN__@${GW}:9149" \
+
+# High-speed HTTP/HTTPS download (warm keep-alive Tor circuits + slow-circuit eviction):
+RCLONE_TOR_MIN_KIBS=300 rclone copyto :http:/file.bin ./file.bin \
+  --http-url https://example.com \
+  --http-proxy "socks5h://u__SEQ__:p__RAND__@${GW}:9050" \
+  --disable-http2 \
+  --multi-thread-streams 24 --multi-thread-chunk-size 2M
+
+# High-speed SFTP download/upload (bounded ReadAt + instant slow-circuit eviction):
+RCLONE_TOR_MIN_KIBS=300 rclone copy remote:path/ ./local/ \
+  --sftp-socks-proxy "s__SEQ__:p__RAND__@${GW}:9050" \
   --sftp-ciphers aes128-gcm@openssh.com \
-  --sftp-chunk-size 255k --sftp-concurrency 64 \
-  --multi-thread-streams 16 --multi-thread-chunk-size 4M --transfers 16
+  --sftp-chunk-size 255k --sftp-concurrency 16 \
+  --multi-thread-streams 24 --multi-thread-chunk-size 4M --transfers 16
 ```
 
-Add `--sftp-multithread-upload` for parallel large-file SFTP uploads.
+Add `--sftp-multithread-upload` for parallel large-file SFTP uploads (or point `--http-proxy` / `--sftp-socks-proxy` at `tor-socks-mux.py --upstream "${GW}:9141,${GW}:9142" --max-concurrent-dials 4` to combine 2x Split-Guard with dial gating on stock Tor).
 
 ### 3. Parallel Multi-File `rsync` (Clearnet SSH & Low-CPU HS-to-HS)
 
@@ -121,12 +158,26 @@ Add `--sftp-multithread-upload` for parallel large-file SFTP uploads.
   --remote rsync://user@example.onion:873/data/ --local ./out/
 ```
 
-### 4. Work-Stealing Single-File Bulk Downloader (`137–275 Mbps` Clearnet, `32–44 Mbps` HS-to-HS)
+### 4. Work-Stealing Hedged Bulk Downloader (`235–341 Mbps` Clearnet, `141 Mbps` Multi-HS)
 
 ```bash
 GW=$(qubesdb-read /qubes-gateway)
+
+# Single sys-whonix Tor daemon (up to ~235–275 Mbps):
 python3 tools/chunked-tor-transfer.py https://example.com/large.iso \
-  -o ./large.iso -w 16 --chunk-mb 2 --handshake-gate 4 --proxy "${GW}:9149"
+  -o ./large.iso -w 24 --chunk-mb 2 --handshake-gate 4 --proxy "${GW}:9050"
+
+# 2x Split-Guard (zero extra guards, 1 TCP conn per primary guard -> 341.61 Mbps):
+python3 tools/chunked-tor-transfer.py https://example.com/large.iso \
+  -o ./large.iso -w 32 --chunk-mb 2 --handshake-gate 4 \
+  --proxy "${GW}:9141,${GW}:9142"
+
+# Multi-Backend 6-Hop HS-to-HS (Onionbalance v3 cluster -> 141.38 Mbps):
+python3 tools/chunked-tor-transfer.py \
+  http://hs1.onion/large.iso http://hs2.onion/large.iso \
+  http://hs3.onion/large.iso http://hs4.onion/large.iso \
+  -o ./large.iso -w 48 --chunk-mb 2 --handshake-gate 4 \
+  --proxy "${GW}:9141,${GW}:9142"
 ```
 
 Written with AI assistance: configurations, patches, tools, bare-metal benchmarks, and documentation developed and verified on live Qubes OS 4.3.2 hardware.

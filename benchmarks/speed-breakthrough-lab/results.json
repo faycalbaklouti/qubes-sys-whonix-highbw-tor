@@ -1,0 +1,35 @@
+{
+  "environment": "Live public Tor network between two 10GbE Linux hosts (client -> remote HTTP/SFTP + 4-backend Onionbalance-style v3 HS cluster), 2027-01-01, standard 3-hop Clearnet Exit and 6-hop v3 Onion Service circuits (zero hop reduction)",
+  "live_tor_consensus_params": {
+    "DoSCircuitCreationEnabled": 1,
+    "DoSCircuitCreationMinConnections": 2,
+    "DoSCircuitCreationBurst": 60,
+    "DoSCircuitCreationRate": 2,
+    "KISTSchedRunInterval": 3,
+    "KISTSchedRunIntervalClient": "unset (clients fall back to 10 ms)",
+    "guard-n-primary-guards-to-use": 2,
+    "cc_alg": 2,
+    "cc_sscap_exit": 600,
+    "cc_sscap_onion": 475
+  },
+  "direct_clearnet_reference": {
+    "size_mib": 256,
+    "wall_s": 3.08,
+    "rate_mibs": 83.07,
+    "rate_mbps": 696.85
+  },
+  "results": [
+    {"id": "EXP_1a", "desc": "1x Guard KIST=10ms (default) w=24 hedged+evict 256MiB Clearnet", "size_mib": 256, "wall_s": 9.64, "rate_mibs": 26.55, "rate_mbps": 222.71, "retries": 0, "evictions": 1, "hedges": 20, "sha256_match": true},
+    {"id": "EXP_1b", "desc": "1x Guard KIST=1ms w=24 hedged+evict 256MiB Clearnet", "size_mib": 256, "wall_s": 9.15, "rate_mibs": 27.98, "rate_mbps": 234.69, "retries": 0, "evictions": 4, "hedges": 18, "sha256_match": true},
+    {"id": "EXP_1c", "desc": "1x Guard Schedulers=Vanilla w=24 hedged+evict 256MiB Clearnet", "size_mib": 256, "wall_s": 8.95, "rate_mibs": 28.60, "rate_mbps": 239.94, "retries": 0, "evictions": 2, "hedges": 20, "sha256_match": true},
+    {"id": "EXP_2a", "desc": "2x Split-Guard (ZERO extra guards: 1 conn per primary guard) KIST=1ms w=32 hedged+evict 256MiB Clearnet", "size_mib": 256, "wall_s": 6.29, "rate_mibs": 40.72, "rate_mbps": 341.61, "pct_of_direct_clearnet": 49.0, "retries": 0, "evictions": 1, "hedges": 24, "sha256_match": true},
+    {"id": "EXP_2b", "desc": "2x Split-Guard (ZERO extra guards) KIST=1ms w=48 hedged+evict 256MiB Clearnet", "size_mib": 256, "wall_s": 7.65, "rate_mibs": 33.45, "rate_mbps": 280.57, "retries": 0, "evictions": 1, "hedges": 38, "sha256_match": true},
+    {"id": "EXP_3a", "desc": "HS-to-HS 1-HS Backend <-> 2x Split-Guard Client w=24 hedged 128MiB", "size_mib": 128, "wall_s": 35.01, "rate_mibs": 3.66, "rate_mbps": 30.67, "retries": 2, "evictions": 0, "hedges": 17, "sha256_match": true},
+    {"id": "EXP_3b", "desc": "HS-to-HS 4-Backend Multi-HS Cluster (Onionbalance v3 arch) <-> 2x Split-Guard Client (ZERO extra client guards) w=48 hedged 256MiB", "size_mib": 256, "wall_s": 15.19, "rate_mibs": 16.85, "rate_mbps": 141.38, "retries": 0, "evictions": 6, "hedges": 31, "sha256_match": true},
+    {"id": "EXP_4a", "desc": "4x Split-Guard (opt-in 4 guards, 4 cores) KIST=1ms w=64 hedged 256MiB Clearnet", "size_mib": 256, "wall_s": 4.87, "rate_mibs": 52.53, "rate_mbps": 440.69, "pct_of_direct_clearnet": 63.2, "retries": 0, "evictions": 2, "hedges": 48, "sha256_match": true},
+    {"id": "EXP_4c", "desc": "8x Split-Guard (opt-in 8 guards, 8 cores) KIST=1ms w=96 hedged 256MiB Clearnet", "size_mib": 256, "wall_s": 5.43, "rate_mibs": 47.17, "rate_mbps": 395.73, "retries": 0, "evictions": 1, "hedges": 66, "sha256_match": true},
+    {"id": "RCLONE_V4_HTTP", "desc": "rclone-tor-iso v4 HTTP (keep-alive ON via DialContext template + 2x Split-Guard + RCLONE_TOR_MIN_KIBS=300) 256MiB Clearnet", "size_mib": 256, "wall_s": 10.34, "rate_mibs": 24.77, "rate_mbps": 207.74, "pct_of_direct_clearnet": 29.8, "sha256_match": true},
+    {"id": "RCLONE_V4_SFTP_CLEARNET", "desc": "rclone-tor-iso v4 SFTP (bounded pipelined ReadAt + instant dead-conn kill + gate=4 + 4M chunks + RCLONE_TOR_MIN_KIBS=300) 128MiB Clearnet", "size_mib": 128, "wall_s": 24.20, "rate_mibs": 5.29, "rate_mbps": 44.38, "sha256_match": true},
+    {"id": "RCLONE_V4_SFTP_HS", "desc": "rclone-tor-iso v4 SFTP (bounded pipelined ReadAt + instant dead-conn kill + RCLONE_TOR_MIN_KIBS=120) 128MiB 6-hop HS-to-HS", "size_mib": 128, "wall_s": 58.11, "rate_mibs": 2.20, "rate_mbps": 18.48, "sha256_match": true}
+  ]
+}

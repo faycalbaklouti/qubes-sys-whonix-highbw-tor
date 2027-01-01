@@ -1,5 +1,185 @@
+diff --git a/backend/sftp/sftp.go b/backend/sftp/sftp.go
+index 078874b..35b50b5 100644
+--- a/backend/sftp/sftp.go
++++ b/backend/sftp/sftp.go
+@@ -38,6 +38,7 @@ import (
+ 	"github.com/rclone/rclone/lib/encoder"
+ 	"github.com/rclone/rclone/lib/env"
+ 	"github.com/rclone/rclone/lib/pacer"
++	"github.com/rclone/rclone/lib/proxy"
+ 	"github.com/rclone/rclone/lib/readers"
+ 	sshagent "github.com/xanzy/ssh-agent"
+ 	"golang.org/x/crypto/ssh"
+@@ -2829,16 +2830,20 @@ func (o *Object) Storable() bool {
+ // objectReader represents a file open for reading on the SFTP server
+ type objectReader struct {
+ 	f          *Fs
++	ctx        context.Context
+ 	sftpFile   *sftp.File
++	heldConn   *conn
+ 	pipeReader *io.PipeReader
+ 	done       chan struct{}
+ }
+ 
+-func (f *Fs) newObjectReader(sftpFile *sftp.File) *objectReader {
++func (f *Fs) newObjectReader(ctx context.Context, sftpFile *sftp.File, heldConn *conn, offset, limit int64) *objectReader {
+ 	pipeReader, pipeWriter := io.Pipe()
+ 	file := &objectReader{
+ 		f:          f,
++		ctx:        ctx,
+ 		sftpFile:   sftpFile,
++		heldConn:   heldConn,
+ 		pipeReader: pipeReader,
+ 		done:       make(chan struct{}),
+ 	}
+@@ -2846,9 +2851,82 @@ func (f *Fs) newObjectReader(sftpFile *sftp.File) *objectReader {
+ 	f.addSession()
+ 
+ 	go func() {
+-		// Use sftpFile.WriteTo to pump data so that it gets a
+-		// chance to build the window up.
+-		_, err := sftpFile.WriteTo(pipeWriter)
++		var err error
++		if limit > 0 {
++			// Bounded pipelined range read strictly within [offset, offset+limit).
++			// Avoids sftpFile.WriteTo blasting up to Concurrency*ChunkSize (e.g. 16 MiB)
++			// past the chunk boundary and avoids an extra fstat RTT per chunk.
++			const slabSize int64 = 512 << 10
++			const maxInFlight = 4
++			type slabRes struct {
++				buf []byte
++				n   int
++				err error
++			}
++			numSlabs := int((limit + slabSize - 1) / slabSize)
++			chans := make([]chan slabRes, numSlabs)
++			sem := make(chan struct{}, maxInFlight)
++			var wg sync.WaitGroup
++			abortRead := make(chan struct{})
++			for i := 0; i < numSlabs; i++ {
++				chans[i] = make(chan slabRes, 1)
++			}
++			spawnDone := make(chan struct{})
++			go func() {
++				defer close(spawnDone)
++				for i := 0; i < numSlabs; i++ {
++					select {
++					case <-abortRead:
++						close(chans[i])
++						continue
++					case sem <- struct{}{}:
++					}
++					slabOff := offset + int64(i)*slabSize
++					slabLen := min(slabSize, limit-int64(i)*slabSize)
++					wg.Add(1)
++					go func(idx int, off, sz int64) {
++						defer func() {
++							<-sem
++							wg.Done()
++						}()
++						select {
++						case <-abortRead:
++							chans[idx] <- slabRes{err: context.Canceled}
++							return
++						default:
++						}
++						buf := make([]byte, sz)
++						n, rerr := sftpFile.ReadAt(buf, off)
++						chans[idx] <- slabRes{buf: buf, n: n, err: rerr}
++					}(i, slabOff, slabLen)
++				}
++			}()
++			for i := 0; i < numSlabs; i++ {
++				res, ok := <-chans[i]
++				if !ok {
++					break
++				}
++				if res.n > 0 {
++					if _, werr := pipeWriter.Write(res.buf[:res.n]); werr != nil {
++						err = werr
++						break
++					}
++				}
++				if res.err != nil {
++					if !errors.Is(res.err, io.EOF) {
++						err = res.err
++					}
++					break
++				}
++			}
++			close(abortRead)
++			<-spawnDone
++			wg.Wait()
++		} else {
++			// Use sftpFile.WriteTo to pump data so that it gets a
++			// chance to build the window up.
++			_, err = sftpFile.WriteTo(pipeWriter)
++		}
+ 		// Close the pipeWriter so the pipeReader fails with
+ 		// the same error or EOF if err == nil
+ 		_ = pipeWriter.CloseWithError(err)
+@@ -2869,10 +2947,26 @@ func (file *objectReader) Read(p []byte) (n int, err error) {
+ func (file *objectReader) Close() (err error) {
+ 	// Close the pipeReader so writes to the pipeWriter fail
+ 	_ = file.pipeReader.Close()
+-	// Close the sftpFile - this will likely cause the WriteTo to error
++	// If the chunk context was cancelled (e.g., slow-circuit eviction), tear down
++	// the underlying SSH connection immediately so blocked reads unblock at once
++	// and the slow Tor circuit is discarded rather than returned to the pool.
++	discarded := false
++	if file.heldConn != nil && file.ctx != nil && file.ctx.Err() != nil {
++		discarded = true
++		c := file.heldConn
++		file.heldConn = nil
++		_ = c.close()
++		if file.f.opt.Connections > 0 {
++			file.f.tokens.Put()
++		}
++	}
++	// Close the sftpFile - this will likely cause the WriteTo/ReadAt to error
+ 	err = file.sftpFile.Close()
+ 	// Wait for the background process to finish
+ 	<-file.done
++	if !discarded && file.heldConn != nil {
++		file.f.putSftpConnection(&file.heldConn, err)
++	}
+ 	// Show connection no longer in use
+ 	file.f.removeSession()
+ 	return err
+@@ -2898,17 +2992,28 @@ func (o *Object) Open(ctx context.Context, options ...fs.OpenOption) (in io.Read
+ 		return nil, fmt.Errorf("Open: %w", err)
+ 	}
+ 	sftpFile, err := c.sftpClient.Open(o.path())
+-	o.fs.putSftpConnection(&c, err)
++	holdConn := o.fs.opt.SocksProxy != "" && (proxy.HasAuthTemplate(o.fs.opt.SocksProxy) || o.fs.opt.Connections == 0)
++	if err != nil || !holdConn {
++		o.fs.putSftpConnection(&c, err)
++	}
+ 	if err != nil {
+ 		return nil, fmt.Errorf("Open failed: %w", err)
+ 	}
+-	if offset > 0 {
++	if offset > 0 && limit <= 0 {
+ 		off, err := sftpFile.Seek(offset, io.SeekStart)
+ 		if err != nil || off != offset {
++			_ = sftpFile.Close()
++			if holdConn {
++				o.fs.putSftpConnection(&c, err)
++			}
+ 			return nil, fmt.Errorf("Open Seek failed: %w", err)
+ 		}
+ 	}
+-	in = readers.NewLimitedReadCloser(o.fs.newObjectReader(sftpFile), limit)
++	var held *conn
++	if holdConn {
++		held = c
++	}
++	in = readers.NewLimitedReadCloser(o.fs.newObjectReader(ctx, sftpFile, held, offset, limit), limit)
+ 	return in, nil
+ }
+ 
 diff --git a/fs/fshttp/http.go b/fs/fshttp/http.go
-index 1e3fa86..b3c9926 100644
+index 1e3fa86..648c820 100644
 --- a/fs/fshttp/http.go
 +++ b/fs/fshttp/http.go
 @@ -30,6 +30,7 @@ import (
@@ -10,9 +190,24 @@ index 1e3fa86..b3c9926 100644
  	"github.com/rclone/rclone/lib/rest"
  	"github.com/rclone/rclone/lib/structs"
  	"github.com/youmark/pkcs8"
-@@ -306,10 +307,23 @@ func newSharedTransport(ctx context.Context, ci *fs.ConfigInfo, customize func(*
+@@ -299,19 +300,40 @@ func newSharedTransport(ctx context.Context, ci *fs.ConfigInfo, customize func(*
+ 	// This also means we get new stuff when it gets added to go
+ 	t := new(http.Transport)
+ 	structs.SetDefaults(t, http.DefaultTransport.(*http.Transport))
++	var socksTemplateProxy *url.URL
+ 	if ci.HTTPProxy != "" {
+ 		proxyURL, err := url.Parse(ci.HTTPProxy)
+ 		if err != nil {
+ 			t.Proxy = func(*http.Request) (*url.URL, error) {
  				return nil, fmt.Errorf("failed to set --http-proxy from %q: %w", ci.HTTPProxy, err)
  			}
++		} else if (proxyURL.Scheme == "socks5" || proxyURL.Scheme == "socks5h") && proxyURL.User != nil && (proxy.HasAuthTemplate(proxyURL.User.Username()) || proxy.HasAuthTemplate(proxyURL.User.String())) {
++			// Expand credentials at TCP dial time rather than in t.Proxy so Go's
++			// Transport keeps a stable connectMethodKey and reuses warm fast
++			// HTTP/1.1 keep-alive Tor circuits across chunks while dialing fresh
++			// isolated circuits for concurrent streams and evicted connections.
++			socksTemplateProxy = proxyURL
++			t.Proxy = nil
  		} else {
 -			t.Proxy = http.ProxyURL(proxyURL)
 +			baseProxy := http.ProxyURL(proxyURL)
@@ -34,8 +229,180 @@ index 1e3fa86..b3c9926 100644
 +			return proxy.ExpandProxyURL(u), nil
 +		}
  	}
- 	t.MaxIdleConnsPerHost = 2 * (ci.Checkers + ci.Transfers + 1)
+-	t.MaxIdleConnsPerHost = 2 * (ci.Checkers + ci.Transfers + 1)
++	t.MaxIdleConnsPerHost = 2 * (ci.Checkers + ci.Transfers + ci.MultiThreadStreams + 1)
  	t.MaxIdleConns = 2 * t.MaxIdleConnsPerHost
+ 	t.TLSHandshakeTimeout = time.Duration(ci.ConnectTimeout)
+ 	t.ResponseHeaderTimeout = time.Duration(ci.Timeout)
+@@ -338,7 +360,14 @@ func newSharedTransport(ctx context.Context, ci *fs.ConfigInfo, customize func(*
+ 
+ 	t.DisableCompression = ci.NoGzip
+ 	dialer := NewDialer(ctx)
+-	t.DialContext = dialer.DialContext
++	if socksTemplateProxy != nil {
++		pURL := socksTemplateProxy
++		t.DialContext = func(reqCtx context.Context, network, addr string) (net.Conn, error) {
++			return proxy.SOCKS5DialContext(reqCtx, network, addr, pURL, dialer)
++		}
++	} else {
++		t.DialContext = dialer.DialContext
++	}
+ 	t.IdleConnTimeout = 60 * time.Second
+ 	t.ExpectContinueTimeout = time.Duration(ci.ExpectContinueTimeout)
+ 
+diff --git a/fs/operations/multithread.go b/fs/operations/multithread.go
+index 3dfe063..af0cca1 100644
+--- a/fs/operations/multithread.go
++++ b/fs/operations/multithread.go
+@@ -6,6 +6,9 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io"
++	"os"
++	"strconv"
++	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/rclone/rclone/fs"
+@@ -63,8 +66,49 @@ type multiThreadCopyState struct {
+ 	noBuffering bool // set to read the input without buffering
+ }
+ 
++type watchdogReader struct {
++	r     io.Reader
++	bytes *atomic.Int64
++}
++
++func (w *watchdogReader) Read(p []byte) (int, error) {
++	n, err := w.r.Read(p)
++	if n > 0 {
++		w.bytes.Add(int64(n))
++	}
++	return n, err
++}
++
++func torMinKiBs() float64 {
++	v := os.Getenv("RCLONE_TOR_MIN_KIBS")
++	if v == "" {
++		return 0
++	}
++	f, err := strconv.ParseFloat(v, 64)
++	if err != nil || f <= 0 {
++		return 0
++	}
++	return f
++}
++
+ // Copy a single chunk into place
+ func (mc *multiThreadCopyState) copyChunk(ctx context.Context, chunk int, writer fs.ChunkWriter, start, end, size int64, rw *pool.RW) (err error) {
++	minKiBs := torMinKiBs()
++	if minKiBs <= 0 || !mc.noBuffering {
++		return mc.copyChunkOnce(ctx, chunk, writer, start, end, size, rw, 0)
++	}
++	const maxAttempts = 6
++	for attempt := 0; attempt < maxAttempts; attempt++ {
++		err = mc.copyChunkOnce(ctx, chunk, writer, start, end, size, rw, minKiBs)
++		if err == nil || ctx.Err() != nil {
++			return err
++		}
++		fs.DebugfCtx(ctx, mc.src, "multi-thread copy: chunk %d/%d attempt %d failed (%v), retrying on fresh circuit", chunk+1, mc.numChunks, attempt+1, err)
++	}
++	return err
++}
++
++func (mc *multiThreadCopyState) copyChunkOnce(ctx context.Context, chunk int, writer fs.ChunkWriter, start, end, size int64, rw *pool.RW, minKiBs float64) (err error) {
+ 	defer func() {
+ 		if !mc.noBuffering {
+ 			fs.CheckClose(rw, &err)
+@@ -76,34 +120,80 @@ func (mc *multiThreadCopyState) copyChunk(ctx context.Context, chunk int, writer
+ 
+ 	fs.DebugfCtx(ctx, mc.src, "multi-thread copy: chunk %d/%d (%d-%d) size %v starting", chunk+1, mc.numChunks, start, end, fs.SizeSuffix(size))
+ 
+-	rc, err := Open(ctx, mc.src, &fs.RangeOption{Start: start, End: end - 1})
++	chunkCtx := ctx
++	var cancelChunk context.CancelFunc
++	var bytesRead atomic.Int64
++	if minKiBs > 0 {
++		chunkCtx, cancelChunk = context.WithCancel(ctx)
++		defer cancelChunk()
++	}
++
++	rc, err := Open(chunkCtx, mc.src, &fs.RangeOption{Start: start, End: end - 1})
+ 	if err != nil {
+ 		return fmt.Errorf("multi-thread copy: failed to open source: %w", err)
+ 	}
++
++	var stopWatch chan struct{}
++	if minKiBs > 0 {
++		stopWatch = make(chan struct{})
++		defer close(stopWatch)
++		t0 := time.Now()
++		go func() {
++			ticker := time.NewTicker(1 * time.Second)
++			defer ticker.Stop()
++			for {
++				select {
++				case <-stopWatch:
++					return
++				case <-chunkCtx.Done():
++					_ = rc.Close()
++					return
++				case <-ticker.C:
++					el := time.Since(t0).Seconds()
++					if el >= 3.5 {
++						kibs := (float64(bytesRead.Load()) / 1024.0) / el
++						if kibs < minKiBs {
++							cancelChunk()
++							_ = rc.Close()
++							return
++						}
++					}
++				}
++			}
++		}()
++	}
+ 	defer fs.CheckClose(rc, &err)
+ 
+ 	var rs io.ReadSeeker
+ 	if mc.noBuffering {
+-		// Read directly if we are sure we aren't going to seek
+-		// and account with accounting
+ 		rc.SetAccounting(mc.acc.AccountRead)
+-		rs = rc
++		if minKiBs > 0 {
++			rs = &struct {
++				io.Reader
++				io.Seeker
++			}{
++				Reader: &watchdogReader{r: rc, bytes: &bytesRead},
++				Seeker: rc,
++			}
++		} else {
++			rs = rc
++		}
+ 	} else {
+-		// Read the chunk into buffered reader
+ 		_, err = io.CopyN(rw, rc, size)
+ 		if err != nil {
+ 			return fmt.Errorf("multi-thread copy: failed to read chunk: %w", err)
+ 		}
+-		// Account as we go
+ 		rw.SetAccounting(mc.acc.AccountRead)
+ 		rs = rw
+ 	}
+ 
+-	// Write the chunk
+-	bytesWritten, err := writer.WriteChunk(ctx, chunk, rs)
++	bytesWritten, err := writer.WriteChunk(chunkCtx, chunk, rs)
+ 	if err != nil {
+ 		return fmt.Errorf("multi-thread copy: failed to write chunk: %w", err)
+ 	}
++	if chunkCtx.Err() != nil {
++		return fmt.Errorf("multi-thread copy: chunk evicted due to slow circuit")
++	}
+ 
+ 	fs.DebugfCtx(ctx, mc.src, "multi-thread copy: chunk %d/%d (%d-%d) size %v finished", chunk+1, mc.numChunks, start, end, fs.SizeSuffix(bytesWritten))
+ 	return nil
 diff --git a/lib/proxy/auth_template.go b/lib/proxy/auth_template.go
 new file mode 100644
 index 0000000..24f6552
@@ -258,10 +625,39 @@ index 96ec94c..8b61d53 100644
  	if user != nil {
  		// Use the decoded user name and password - user.String() would
 diff --git a/lib/proxy/socks.go b/lib/proxy/socks.go
-index 1f8e3c4..88cc694 100644
+index 1f8e3c4..a213062 100644
 --- a/lib/proxy/socks.go
 +++ b/lib/proxy/socks.go
-@@ -29,6 +29,7 @@ func SOCKS5Dial(network, addr, socks5Proxy string, proxyDialer proxy.Dialer) (ne
+@@ -2,25 +2,16 @@
+ package proxy
+ 
+ import (
++	"context"
+ 	"fmt"
+ 	"net"
++	"net/url"
+ 	"strings"
+ 
+ 	"golang.org/x/net/proxy"
+ )
+ 
+-// SOCKS5Dial dials a net.Conn using a SOCKS5 proxy server.
+-// The socks5Proxy address can be in the form of [user:password@]host:port, [user@]host:port or just host:port if no auth is required.
+-// It will optionally take a proxyDialer to dial the SOCKS5 proxy server. If nil is passed, it will use the default net.Dialer.
+-func SOCKS5Dial(network, addr, socks5Proxy string, proxyDialer proxy.Dialer) (net.Conn, error) {
+-
+-	if proxyDialer == nil {
+-		proxyDialer = &net.Dialer{}
+-	}
+-	var (
+-		proxyAddress string
+-		proxyAuth    *proxy.Auth
+-	)
++func parseSOCKS5Target(socks5Proxy string) (proxyAddress string, proxyAuth *proxy.Auth) {
+ 	if credsAndHost := strings.SplitN(socks5Proxy, "@", 2); len(credsAndHost) == 2 {
+ 		proxyCreds := strings.SplitN(credsAndHost[0], ":", 2)
+ 		proxyAuth = &proxy.Auth{
+@@ -29,14 +20,50 @@ func SOCKS5Dial(network, addr, socks5Proxy string, proxyDialer proxy.Dialer) (ne
  		if len(proxyCreds) == 2 {
  			proxyAuth.Password = proxyCreds[1]
  		}
@@ -269,3 +665,48 @@ index 1f8e3c4..88cc694 100644
  		proxyAddress = credsAndHost[1]
  	} else {
  		proxyAddress = credsAndHost[0]
+ 	}
+-	proxyDialer, err := proxy.SOCKS5("tcp", proxyAddress, proxyAuth, proxyDialer)
++	return proxyAddress, proxyAuth
++}
++
++// SOCKS5Dial dials a net.Conn using a SOCKS5 proxy server.
++// The socks5Proxy address can be in the form of [user:password@]host:port, [user@]host:port or just host:port if no auth is required.
++// It will optionally take a proxyDialer to dial the SOCKS5 proxy server. If nil is passed, it will use the default net.Dialer.
++func SOCKS5Dial(network, addr, socks5Proxy string, proxyDialer proxy.Dialer) (net.Conn, error) {
++	if proxyDialer == nil {
++		proxyDialer = &net.Dialer{}
++	}
++	proxyAddress, proxyAuth := parseSOCKS5Target(socks5Proxy)
++	d, err := proxy.SOCKS5("tcp", proxyAddress, proxyAuth, proxyDialer)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("failed to create proxy dialer: %w", err)
+ 	}
+-	return proxyDialer.Dial(network, addr)
++	return d.Dial(network, addr)
++}
+ 
++// SOCKS5DialContext dials a net.Conn using a SOCKS5 proxy URL (socks5:// or socks5h://)
++// expanding any credential isolation templates once per new TCP connection.
++// Because hostname strings are passed verbatim to x/net/proxy.SOCKS5 (ATYP=0x03),
++// DNS resolution happens remotely on the Tor/SOCKS5 proxy without local leaks.
++func SOCKS5DialContext(ctx context.Context, network, addr string, proxyURL *url.URL, baseDialer proxy.Dialer) (net.Conn, error) {
++	if baseDialer == nil {
++		baseDialer = &net.Dialer{}
++	}
++	var proxyAuth *proxy.Auth
++	if proxyURL.User != nil {
++		user := proxyURL.User.Username()
++		pass, _ := proxyURL.User.Password()
++		user, pass = ExpandAuth(user, pass)
++		proxyAuth = &proxy.Auth{User: user, Password: pass}
++	}
++	d, err := proxy.SOCKS5("tcp", proxyURL.Host, proxyAuth, baseDialer)
++	if err != nil {
++		return nil, fmt.Errorf("failed to create SOCKS5 dialer: %w", err)
++	}
++	if cd, ok := d.(proxy.ContextDialer); ok {
++		return cd.DialContext(ctx, network, addr)
++	}
++	return d.Dial(network, addr)
+ }
