@@ -1,14 +1,183 @@
-diff --git a/usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator b/usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
-index 94783bd..5f6c6ea 100755
---- a/usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
-+++ b/usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
-@@ -246,7 +246,8 @@ Requires=anon-ws-disable-stacked-tor_autogen_${file_name}.socket
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_127.0.0.1_9050.sock.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_127.0.0.1_9050.sock.service
+index 8006566..8875f29 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_127.0.0.1_9050.sock.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_127.0.0.1_9050.sock.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_12
  #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
  ## See Documentation:
  ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
--ExecStart=/usr/lib/systemd/systemd-socket-proxyd ${destination_where}
-+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 ${destination_where}
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd 10.152.152.10:9050
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 10.152.152.10:9050
 +LimitNOFILE=65536
  PrivateTmp=yes
  ProtectSystem=strict
  ProtectHome=true
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_127.0.0.1_9150.sock.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_127.0.0.1_9150.sock.service
+index 2a3c73a..7a0038f 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_127.0.0.1_9150.sock.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_127.0.0.1_9150.sock.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_12
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd 10.152.152.10:9150
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 10.152.152.10:9150
++LimitNOFILE=65536
+ PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_::1_9050.sock.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_::1_9050.sock.service
+index 4842e61..069af8c 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_::1_9050.sock.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_::1_9050.sock.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_::
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd fd19:c33d:88bc::10:9050
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 fd19:c33d:88bc::10:9050
++LimitNOFILE=65536
+ PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_::1_9150.sock.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_::1_9150.sock.service
+index 43caefe..6cc9d79 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_::1_9150.sock.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_::1_9150.sock.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen__run_anon-ws-disable-stacked-tor_::
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd fd19:c33d:88bc::10:9150
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 fd19:c33d:88bc::10:9150
++LimitNOFILE=65536
+ PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_tor_socks.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_tor_socks.service
+index 17c7fd3..78cd5dd 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_tor_socks.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen__run_tor_socks.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen__run_tor_socks.socket
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd 10.152.152.10:9050
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 10.152.152.10:9050
++LimitNOFILE=65536
+ PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9050.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9050.service
+index 562319f..580e8c9 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9050.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9050.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen_port6_9050.socket
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd fd19:c33d:88bc::10:9050
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 fd19:c33d:88bc::10:9050
++LimitNOFILE=65536
+ PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9102.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9102.service
+index 6e68dbd..ca7e81d 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9102.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9102.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen_port6_9102.socket
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd fd19:c33d:88bc::10:9102
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 fd19:c33d:88bc::10:9102
++LimitNOFILE=65536
+ PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9150.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9150.service
+index 8a93373..991ec99 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9150.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port6_9150.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen_port6_9150.socket
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd fd19:c33d:88bc::10:9150
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 fd19:c33d:88bc::10:9150
++LimitNOFILE=65536
+ PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9050.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9050.service
+index 09a381a..bfed3ed 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9050.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9050.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen_port_9050.socket
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd 10.152.152.10:9050
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 10.152.152.10:9050
++LimitNOFILE=65536
+ PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9102.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9102.service
+index 2880e2e..d7e12fd 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9102.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9102.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen_port_9102.socket
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd 10.152.152.10:9102
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 10.152.152.10:9102
++LimitNOFILE=65536
+ PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9150.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9150.service
+index bd861b8..57b50c8 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9150.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor_autogen_port_9150.service
+@@ -22,7 +22,8 @@ Requires=anon-ws-disable-stacked-tor_autogen_port_9150.socket
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd 10.152.152.10:9150
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 10.152.152.10:9150
++LimitNOFILE=65536
+ PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+diff --git a/usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator b/usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+index 94783bd..b8a1c5b 100755
+--- a/usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
++++ b/usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+@@ -198,6 +198,13 @@ for item in ${file_port_tuples} ; do
+    if [ "${add_ipv6_condition}" = 'true' ]; then
+      ipv6_condition_maybe='ConditionPathExists=/run/helper-scripts/ipv6-is-enabled'
+    fi
++   proxyd_extra_args=''
++   proxyd_limit_nofile=''
++   if [ "${destination_port}" != "9051" ]; then
++     proxyd_extra_args='--connections-max=4096 '
++     proxyd_limit_nofile='LimitNOFILE=65536
++'
++   fi
+ 
+    printf '%s\n' "\
+ ## Copyright (C) 2018 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+@@ -246,8 +253,8 @@ Requires=anon-ws-disable-stacked-tor_autogen_${file_name}.socket
+ #sudo /usr/libexec/anon-ws-disable-stacked-tor/systemd-unit-files-generator
+ ## See Documentation:
+ ## https://www.whonix.org/wiki/Redirect_Whonix-Workstation_Ports_or_Unix_Domain_Socket_Files_to_Whonix-Gateway
+-ExecStart=/usr/lib/systemd/systemd-socket-proxyd ${destination_where}
+-PrivateTmp=yes
++ExecStart=/usr/lib/systemd/systemd-socket-proxyd ${proxyd_extra_args}${destination_where}
++${proxyd_limit_nofile}PrivateTmp=yes
+ ProtectSystem=strict
+ ProtectHome=true
+ MemoryDenyWriteExecute=true

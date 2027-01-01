@@ -9,23 +9,19 @@ concurrent stream (or each pool slot) on an independent Tor circuit.
 Modes:
   per-conn  Every incoming TCP connection receives a fresh unique user:pw.
   pool      Round-robin across N sticky user:pw slots (with a per-run random
-            password nonce). Ideal with sys-whonix port 9150
+            password nonce). Ideal with sys-whonix port 9150 or 9149
             (KeepAliveIsolateSOCKSAuth) for multi-file or chunked transfers so
-            N circuits are built once and reused in parallel without spamming
-            Tor relays with unnecessary circuit builds.
+            up to N circuits are built once and reused in parallel.
 """
 
 import argparse
 import asyncio
-import os
 import resource
 import secrets
 import signal
 import socket
-import struct
 import subprocess
 import sys
-import time
 
 
 def detect_qubes_gateway() -> str:
@@ -57,7 +53,7 @@ class CredAllocator:
     def __init__(self, mode: str, pool_size: int, prefix: str) -> None:
         self.mode = mode
         self.pool_size = max(1, pool_size)
-        self.prefix = prefix
+        self.prefix = prefix[:32]
         self.run_nonce = secrets.token_hex(6)
         self._seq = 0
 
@@ -68,16 +64,6 @@ class CredAllocator:
             slot = idx % self.pool_size
             return f"{self.prefix}-s{slot}", f"{self.run_nonce}-{slot}"
         return f"{self.prefix}-c{idx}", secrets.token_hex(8)
-
-
-async def read_socks5_request(reader: asyncio.StreamReader, timeout: float) -> tuple[int, bytes, int]:
-    """Perform downstream SOCKS5 handshake and return (atyp, raw_addr_field, port)."""
-    hdr = await asyncio.wait_for(reader.readexactly(2), timeout=timeout)
-    if hdr[0] != 0x05:
-        raise ValueError(f"unsupported SOCKS version {hdr[0]}")
-    nmethods = hdr[1]
-    methods = await asyncio.wait_for(reader.readexactly(nmethods), timeout=timeout)
-    return methods
 
 
 async def relay_one_direction(
@@ -105,6 +91,16 @@ async def relay_one_direction(
             pass
 
 
+async def safe_close_writer(writer: asyncio.StreamWriter | None) -> None:
+    if writer is None:
+        return
+    try:
+        writer.close()
+        await asyncio.wait_for(writer.wait_closed(), timeout=2.0)
+    except (OSError, asyncio.TimeoutError, asyncio.CancelledError):
+        pass
+
+
 class SocksMuxServer:
     def __init__(
         self,
@@ -113,13 +109,15 @@ class SocksMuxServer:
         creds: CredAllocator,
         buf_size: int,
         connect_timeout: float,
+        half_close_timeout: float,
     ) -> None:
         self.upstream_host = upstream_host
         self.upstream_port = upstream_port
         self.creds = creds
         self.buf_size = buf_size
         self.connect_timeout = connect_timeout
-        self.active = 0
+        self.half_close_timeout = half_close_timeout
+        self.active_tasks: set[asyncio.Task] = set()
         self.total = 0
         self.failed = 0
         self.bytes_io = [0, 0]  # [client->upstream, upstream->client]
@@ -133,13 +131,20 @@ class SocksMuxServer:
             except OSError:
                 pass
 
+    def spawn_client(
+        self, c_reader: asyncio.StreamReader, c_writer: asyncio.StreamWriter
+    ) -> None:
+        task = asyncio.create_task(self.handle_client(c_reader, c_writer))
+        self.active_tasks.add(task)
+        task.add_done_callback(self.active_tasks.discard)
+
     async def handle_client(
         self, c_reader: asyncio.StreamReader, c_writer: asyncio.StreamWriter
     ) -> None:
-        self.active += 1
         self.total += 1
         self._tune_socket(c_writer)
-        u_writer = None
+        u_writer: asyncio.StreamWriter | None = None
+        relays: list[asyncio.Task] = []
         try:
             # 1. Downstream SOCKS5 greeting
             hdr = await asyncio.wait_for(c_reader.readexactly(2), timeout=15.0)
@@ -227,10 +232,24 @@ class SocksMuxServer:
                 self.failed += 1
                 return
 
-            # 4. Bidirectional relay
+            # 4. Bidirectional relay with bounded half-close cleanup so a silent
+            #    peer cannot retain sockets/tasks forever after the other closes.
             t1 = asyncio.create_task(relay_one_direction(c_reader, u_writer, self.buf_size, self.bytes_io, 0))
             t2 = asyncio.create_task(relay_one_direction(u_reader, c_writer, self.buf_size, self.bytes_io, 1))
-            await asyncio.gather(t1, t2)
+            relays = [t1, t2]
+            done, pending = await asyncio.wait(relays, return_when=asyncio.FIRST_COMPLETED)
+            if pending:
+                _, still_pending = await asyncio.wait(pending, timeout=self.half_close_timeout)
+                for p in still_pending:
+                    p.cancel()
+                if still_pending:
+                    await asyncio.gather(*still_pending, return_exceptions=True)
+        except asyncio.CancelledError:
+            for r in relays:
+                r.cancel()
+            if relays:
+                await asyncio.gather(*relays, return_exceptions=True)
+            raise
         except Exception:
             self.failed += 1
             try:
@@ -239,13 +258,12 @@ class SocksMuxServer:
             except OSError:
                 pass
         finally:
-            self.active -= 1
-            for w in (u_writer, c_writer):
-                if w is not None:
-                    try:
-                        w.close()
-                    except OSError:
-                        pass
+            for r in relays:
+                if not r.done():
+                    r.cancel()
+            if relays:
+                await asyncio.gather(*relays, return_exceptions=True)
+            await asyncio.gather(safe_close_writer(u_writer), safe_close_writer(c_writer))
 
 
 async def run_server(args: argparse.Namespace) -> None:
@@ -263,8 +281,11 @@ async def run_server(args: argparse.Namespace) -> None:
         u_port = 9150 if args.mode == "pool" else 9050
 
     creds = CredAllocator(args.mode, args.pool_size, args.prefix)
-    mux = SocksMuxServer(u_host, u_port, creds, args.buffer_kb * 1024, args.connect_timeout)
-    server = await asyncio.start_server(mux.handle_client, l_host, l_port, backlog=4096)
+    mux = SocksMuxServer(
+        u_host, u_port, creds, args.buffer_kb * 1024,
+        args.connect_timeout, args.half_close_timeout,
+    )
+    server = await asyncio.start_server(mux.spawn_client, l_host, l_port, backlog=4096)
     print(
         f"tor-socks-mux listening on {l_host}:{l_port} -> {u_host}:{u_port} "
         f"(mode={args.mode}, pool_size={args.pool_size}, buf={args.buffer_kb}KiB)",
@@ -287,16 +308,24 @@ async def run_server(args: argparse.Namespace) -> None:
                 tx_mb = mux.bytes_io[0] / (1024 * 1024)
                 rx_mb = mux.bytes_io[1] / (1024 * 1024)
                 print(
-                    f"[stats] active={mux.active} total={mux.total} failed={mux.failed} "
+                    f"[stats] active={len(mux.active_tasks)} total={mux.total} failed={mux.failed} "
                     f"tx={tx_mb:.2f}MiB rx={rx_mb:.2f}MiB",
                     flush=True,
                 )
 
     stats_task = asyncio.create_task(stats_loop()) if args.stats_interval > 0 else None
-    async with server:
+    try:
         await stop.wait()
-    if stats_task:
-        stats_task.cancel()
+    finally:
+        server.close()
+        if stats_task:
+            stats_task.cancel()
+            await asyncio.gather(stats_task, return_exceptions=True)
+        for t in list(mux.active_tasks):
+            t.cancel()
+        if mux.active_tasks:
+            await asyncio.gather(*list(mux.active_tasks), return_exceptions=True)
+        await server.wait_closed()
 
 
 def main() -> None:
@@ -308,6 +337,7 @@ def main() -> None:
     ap.add_argument("--prefix", default="hbw", help="SOCKS5 username prefix (default: hbw)")
     ap.add_argument("--buffer-kb", type=int, default=256, help="Copy buffer size in KiB (default: 256)")
     ap.add_argument("--connect-timeout", type=float, default=60.0, help="Upstream connect/circuit timeout in seconds")
+    ap.add_argument("--half-close-timeout", type=float, default=10.0, help="Seconds to wait for peer after one side sends EOF")
     ap.add_argument("--stats-interval", type=float, default=0.0, help="Print stats every N seconds (0 = off)")
     args = ap.parse_args()
     asyncio.run(run_server(args))

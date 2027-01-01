@@ -1,15 +1,15 @@
 diff --git a/fs/fshttp/http.go b/fs/fshttp/http.go
-index 1e3fa86..e0c8ab3 100644
+index 1e3fa86..b3c9926 100644
 --- a/fs/fshttp/http.go
 +++ b/fs/fshttp/http.go
-@@ -31,6 +31,7 @@ import (
+@@ -30,6 +30,7 @@ import (
+ 	"github.com/rclone/rclone/fs/config/obscure"
  	"github.com/rclone/rclone/fs/fserrors"
  	"github.com/rclone/rclone/lib/cache"
- 	"github.com/rclone/rclone/lib/rest"
 +	"github.com/rclone/rclone/lib/proxy"
+ 	"github.com/rclone/rclone/lib/rest"
  	"github.com/rclone/rclone/lib/structs"
  	"github.com/youmark/pkcs8"
- 	"golang.org/x/net/publicsuffix"
 @@ -306,10 +307,23 @@ func newSharedTransport(ctx context.Context, ci *fs.ConfigInfo, customize func(*
  				return nil, fmt.Errorf("failed to set --http-proxy from %q: %w", ci.HTTPProxy, err)
  			}
@@ -38,10 +38,10 @@ index 1e3fa86..e0c8ab3 100644
  	t.MaxIdleConns = 2 * t.MaxIdleConnsPerHost
 diff --git a/lib/proxy/auth_template.go b/lib/proxy/auth_template.go
 new file mode 100644
-index 0000000..0c2b40e
+index 0000000..24f6552
 --- /dev/null
 +++ b/lib/proxy/auth_template.go
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,115 @@
 +package proxy
 +
 +import (
@@ -54,6 +54,8 @@ index 0000000..0c2b40e
 +	"sync/atomic"
 +)
 +
++const maxRFC1929Len = 255
++
 +var (
 +	authSeqCounter  atomic.Uint64
 +	authPoolCounter atomic.Uint64
@@ -65,6 +67,13 @@ index 0000000..0c2b40e
 +	b := make([]byte, nBytes)
 +	_, _ = rand.Read(b)
 +	return hex.EncodeToString(b)
++}
++
++func clamp255(s string) string {
++	if len(s) > maxRFC1929Len {
++		return s[:maxRFC1929Len]
++	}
++	return s
 +}
 +
 +// HasAuthTemplate reports whether s contains any supported Tor stream-isolation
@@ -104,7 +113,7 @@ index 0000000..0c2b40e
 +			return strconv.FormatUint(poolIdx%n, 10)
 +		})
 +	}
-+	return s
++	return clamp255(s)
 +}
 +
 +// ExpandAuth expands Tor stream-isolation placeholders (__SEQ__, __RAND__,
@@ -150,10 +159,10 @@ index 0000000..0c2b40e
 +}
 diff --git a/lib/proxy/auth_template_test.go b/lib/proxy/auth_template_test.go
 new file mode 100644
-index 0000000..1a989a8
+index 0000000..a438f2f
 --- /dev/null
 +++ b/lib/proxy/auth_template_test.go
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,82 @@
 +package proxy
 +
 +import (
@@ -211,6 +220,30 @@ index 0000000..1a989a8
 +	plain, err := url.Parse("socks5h://static:pw@10.137.0.11:9050")
 +	require.NoError(t, err)
 +	assert.Same(t, plain, ExpandProxyURL(plain))
++}
++
++func TestExpandAuthConcurrentAndLengthCap(t *testing.T) {
++	const goroutines = 32
++	const iters = 64
++	ch := make(chan string, goroutines*iters)
++	for g := 0; g < goroutines; g++ {
++		go func() {
++			for i := 0; i < iters; i++ {
++				u, p := ExpandAuth("u-__SEQ__", "p-__RAND__")
++				assert.LessOrEqual(t, len(u), 255)
++				assert.LessOrEqual(t, len(p), 255)
++				ch <- u
++			}
++		}()
++	}
++	seen := make(map[string]struct{}, goroutines*iters)
++	for i := 0; i < goroutines*iters; i++ {
++		seen[<-ch] = struct{}{}
++	}
++	assert.Len(t, seen, goroutines*iters)
++
++	longU, _ := ExpandAuth(strings.Repeat("a", 300)+"__SEQ__", "p")
++	assert.Equal(t, 255, len(longU))
 +}
 diff --git a/lib/proxy/http.go b/lib/proxy/http.go
 index 96ec94c..8b61d53 100644

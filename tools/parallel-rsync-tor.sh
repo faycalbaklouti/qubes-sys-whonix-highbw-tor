@@ -2,6 +2,10 @@
 # Parallel multi-file rsync over Tor with per-worker SOCKS5 user:pw stream isolation.
 # Works in Qubes OS Whonix-Workstation (anon-whonix) -> sys-whonix without modifying rsync.
 #
+# Uses byte-preserving NUL-delimited (--from0) manifests so filenames with spaces,
+# leading spaces, `#`, or newlines are transferred without corruption, and preserves
+# empty directories and symlinks.
+#
 # Modes:
 #   --mode ssh     For clearnet exit servers (or double-encrypted HS-to-HS). Uses
 #                  /usr/bin/ssh.anondist-orig when present so Whonix's uwt torsocks
@@ -63,6 +67,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$REMOTE" && -n "$LOCAL_DIR" ]] || usage
+if [[ "$WORKERS" -lt 1 ]]; then
+  echo "ERROR: --workers must be >= 1" >&2
+  exit 2
+fi
 mkdir -p "$LOCAL_DIR"
 
 if [[ -z "$PROXY" ]]; then
@@ -71,11 +79,9 @@ if [[ -z "$PROXY" ]]; then
   else
     GW="127.0.0.1"
   fi
-  # Port 9150 on sys-whonix has KeepAliveIsolateSOCKSAuth so each worker keeps its circuit alive
   PROXY="${GW}:9150"
 fi
 
-# On Whonix-Workstation, bypass uwt wrapper so custom ProxyCommand handles Tor SOCKS5 directly
 if [[ -x /usr/bin/ssh.anondist-orig ]]; then
   SSH_BIN="/usr/bin/ssh.anondist-orig"
 else
@@ -101,48 +107,98 @@ ssh_rsh_for_worker() {
     "$SSH_BIN" "$key_arg" "$SSH_PORT" "$CIPHER" "$PROXYCMD" "$PROXY" "$wid" "$RUN_NONCE" "$wid"
 }
 
-# 1. Enumerate files to transfer
-FILE_LIST="${TMP_DIR}/files.txt"
+# 1. Build a NUL-delimited byte-preserving manifest of entries to transfer.
+#    For SSH pull, enumerate directly with remote `find -print0` (preserves
+#    exact bytes: multiple/leading spaces, `#`, newlines, symlinks, empty dirs).
+#    For daemon pull, parse `rsync --list-only --out-format` without collapsing whitespace.
+MANIFEST="${TMP_DIR}/manifest.nul"
 if [[ "$DIRECTION" == "pull" ]]; then
   if [[ "$MODE" == "ssh" ]]; then
-    RSH0="$(ssh_rsh_for_worker list)"
-    rsync --list-only -r -e "$RSH0" "${REMOTE%/}/" | awk '!/^d/ && NF>=5 { $1=$2=$3=$4=""; sub(/^ +/, ""); print }' > "$FILE_LIST"
+    REMOTE_HOST="${REMOTE%%:*}"
+    REMOTE_PATH="${REMOTE#*:}"
+    REMOTE_PATH="${REMOTE_PATH%/}"
+    KEY_ARGS=()
+    [[ -n "$SSH_KEY" ]] && KEY_ARGS=(-i "$SSH_KEY")
+    "$SSH_BIN" "${KEY_ARGS[@]}" -p "$SSH_PORT" -c "$CIPHER" -o Compression=no -o BatchMode=yes \
+      -o StrictHostKeyChecking=accept-new \
+      -o ProxyCommand="python3 ${PROXYCMD} --proxy ${PROXY} --user rs-list --password ${RUN_NONCE}-list %h %p" \
+      "$REMOTE_HOST" "cd -- $(printf '%q' "$REMOTE_PATH") && find . \( -type f -o -type l -o \( -type d -empty \) \) -print0" > "$MANIFEST"
   else
     PASS_ARGS=()
     [[ -n "$RSYNC_PASS_FILE" ]] && PASS_ARGS+=(--password-file="$RSYNC_PASS_FILE")
+    RAW_LIST="${TMP_DIR}/raw_list.txt"
     RSYNC_CONNECT_PROG="python3 ${PROXYCMD} --proxy ${PROXY} --user rs-list --password ${RUN_NONCE}-list %H 873" \
-      rsync --list-only -r "${PASS_ARGS[@]}" "${REMOTE%/}/" | awk '!/^d/ && NF>=5 { $1=$2=$3=$4=""; sub(/^ +/, ""); print }' > "$FILE_LIST"
+      rsync --list-only -r "${PASS_ARGS[@]}" "${REMOTE%/}/" > "$RAW_LIST"
+    python3 - "$RAW_LIST" "$MANIFEST" <<'PY'
+import re, sys
+# rsync --list-only lines: "<perms> <size> <YYYY/MM/DD> <HH:MM:SS> <exact name>"
+# Preserve leading/multiple spaces and '#' verbatim; drop non-empty parent dirs only if files exist.
+line_re = re.compile(rb"^([\-dlcbps][rwxstST\-]{9})\s+[\d,]+\s+\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2}\s(.*)$")
+files_and_links = []
+dirs = []
+for raw in open(sys.argv[1], "rb").read().splitlines():
+    m = line_re.match(raw)
+    if not m:
+        continue
+    perms, name = m.group(1), m.group(2)
+    if name == b".":
+        continue
+    if perms.startswith(b"l") and b" -> " in name:
+        name = name.split(b" -> ", 1)[0]
+    if perms.startswith(b"d"):
+        dirs.append(name)
+    else:
+        files_and_links.append(name)
+# Include empty directories (dirs not a prefix of any other entry)
+all_paths = files_and_links + dirs
+empty_dirs = [d for d in dirs if not any(p.startswith(d + b"/") for p in all_paths)]
+with open(sys.argv[2], "wb") as out:
+    for entry in files_and_links + empty_dirs:
+        out.write(b"./" + entry + b"\x00")
+PY
   fi
 else
-  (cd "$LOCAL_DIR" && find . -type f | sed 's|^\./||' | sort) > "$FILE_LIST"
+  (cd "$LOCAL_DIR" && find . \( -type f -o -type l -o \( -type d -empty \) \) -print0) > "$MANIFEST"
 fi
 
-TOTAL="$(wc -l < "$FILE_LIST")"
-if [[ "$TOTAL" -eq 0 ]]; then
-  echo "No files found to transfer."
+# 2. Round-robin shard NUL-delimited entries into worker shards
+ACTUAL_WORKERS="$(python3 - "$MANIFEST" "$TMP_DIR" "$WORKERS" <<'PY'
+import sys
+raw = open(sys.argv[1], "rb").read()
+entries = [e for e in raw.split(b"\x00") if e and e != b"."]
+if not entries:
+    print(0)
+    raise SystemExit(0)
+out_dir, n = sys.argv[2], min(int(sys.argv[3]), len(entries))
+buckets = [[] for _ in range(n)]
+for i, e in enumerate(entries):
+    buckets[i % n].append(e)
+for w, b in enumerate(buckets):
+    with open(f"{out_dir}/shard_{w}.nul", "wb") as f:
+        f.write(b"\x00".join(b) + b"\x00")
+print(n)
+PY
+)"
+
+TOTAL="$(python3 - "$MANIFEST" <<'PY'
+import sys
+raw = open(sys.argv[1], "rb").read()
+print(len([e for e in raw.split(b"\x00") if e and e != b"."]))
+PY
+)"
+
+if [[ "$ACTUAL_WORKERS" -eq 0 ]]; then
+  echo "No entries found to transfer."
   exit 0
 fi
 
-# 2. Round-robin shard files into N worker lists so each worker holds 1 sticky Tor circuit
-ACTUAL_WORKERS=$(( TOTAL < WORKERS ? TOTAL : WORKERS ))
-python3 - "$FILE_LIST" "$TMP_DIR" "$ACTUAL_WORKERS" <<'PY'
-import sys
-files = [l.rstrip("\n") for l in open(sys.argv[1]) if l.strip()]
-out_dir, n = sys.argv[2], int(sys.argv[3])
-buckets = [[] for _ in range(n)]
-for i, f in enumerate(files):
-    buckets[i % n].append(f)
-for w, b in enumerate(buckets):
-    open(f"{out_dir}/shard_{w}.txt", "w").write("\n".join(b) + "\n")
-PY
-
-echo "Transferring ${TOTAL} files across ${ACTUAL_WORKERS} isolated Tor circuits (mode=${MODE}, proxy=${PROXY})..."
+echo "Transferring ${TOTAL} entries across ${ACTUAL_WORKERS} isolated Tor circuits (mode=${MODE}, proxy=${PROXY})..."
 
 PIDS=()
 for w in $(seq 0 $((ACTUAL_WORKERS - 1))); do
-  SHARD="${TMP_DIR}/shard_${w}.txt"
+  SHARD="${TMP_DIR}/shard_${w}.nul"
   (
-    COMMON_ARGS=(-a --no-compress --files-from="$SHARD" --relative "${EXTRA_RSYNC_ARGS[@]}")
+    COMMON_ARGS=(-a --no-compress --from0 --files-from="$SHARD" --relative "${EXTRA_RSYNC_ARGS[@]}")
     if [[ "$MODE" == "ssh" ]]; then
       RSH="$(ssh_rsh_for_worker "$w")"
       if [[ "$DIRECTION" == "pull" ]]; then
@@ -177,4 +233,4 @@ if [[ "$FAIL" -gt 0 ]]; then
   echo "Completed with ${FAIL}/${ACTUAL_WORKERS} worker failures." >&2
   exit 1
 fi
-echo "All ${ACTUAL_WORKERS} workers finished cleanly (${TOTAL} files)."
+echo "All ${ACTUAL_WORKERS} workers finished cleanly (${TOTAL} entries)."
