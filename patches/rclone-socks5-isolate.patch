@@ -1,0 +1,238 @@
+diff --git a/fs/fshttp/http.go b/fs/fshttp/http.go
+index 1e3fa86..e0c8ab3 100644
+--- a/fs/fshttp/http.go
++++ b/fs/fshttp/http.go
+@@ -31,6 +31,7 @@ import (
+ 	"github.com/rclone/rclone/fs/fserrors"
+ 	"github.com/rclone/rclone/lib/cache"
+ 	"github.com/rclone/rclone/lib/rest"
++	"github.com/rclone/rclone/lib/proxy"
+ 	"github.com/rclone/rclone/lib/structs"
+ 	"github.com/youmark/pkcs8"
+ 	"golang.org/x/net/publicsuffix"
+@@ -306,10 +307,23 @@ func newSharedTransport(ctx context.Context, ci *fs.ConfigInfo, customize func(*
+ 				return nil, fmt.Errorf("failed to set --http-proxy from %q: %w", ci.HTTPProxy, err)
+ 			}
+ 		} else {
+-			t.Proxy = http.ProxyURL(proxyURL)
++			baseProxy := http.ProxyURL(proxyURL)
++			t.Proxy = func(req *http.Request) (*url.URL, error) {
++				u, err := baseProxy(req)
++				if err != nil {
++					return nil, err
++				}
++				return proxy.ExpandProxyURL(u), nil
++			}
+ 		}
+ 	} else {
+-		t.Proxy = http.ProxyFromEnvironment
++		t.Proxy = func(req *http.Request) (*url.URL, error) {
++			u, err := http.ProxyFromEnvironment(req)
++			if err != nil {
++				return nil, err
++			}
++			return proxy.ExpandProxyURL(u), nil
++		}
+ 	}
+ 	t.MaxIdleConnsPerHost = 2 * (ci.Checkers + ci.Transfers + 1)
+ 	t.MaxIdleConns = 2 * t.MaxIdleConnsPerHost
+diff --git a/lib/proxy/auth_template.go b/lib/proxy/auth_template.go
+new file mode 100644
+index 0000000..0c2b40e
+--- /dev/null
++++ b/lib/proxy/auth_template.go
+@@ -0,0 +1,106 @@
++package proxy
++
++import (
++	"crypto/rand"
++	"encoding/hex"
++	"net/url"
++	"regexp"
++	"strconv"
++	"strings"
++	"sync/atomic"
++)
++
++var (
++	authSeqCounter  atomic.Uint64
++	authPoolCounter atomic.Uint64
++	authRunToken    = randomHex(6)
++	poolTokenRe     = regexp.MustCompile(`__POOL_([0-9]{1,4})__`)
++)
++
++func randomHex(nBytes int) string {
++	b := make([]byte, nBytes)
++	_, _ = rand.Read(b)
++	return hex.EncodeToString(b)
++}
++
++// HasAuthTemplate reports whether s contains any supported Tor stream-isolation
++// proxy credential placeholder (__SEQ__, __RAND__, __RUN__, or __POOL_N__).
++// These tokens use only RFC 3986 unreserved characters so net/url.Parse and
++// shell commands accept them without escaping.
++func HasAuthTemplate(s string) bool {
++	return strings.Contains(s, "__SEQ__") ||
++		strings.Contains(s, "__RAND__") ||
++		strings.Contains(s, "__RUN__") ||
++		strings.Contains(s, "__POOL_")
++}
++
++func expandAuthString(s string, seq, poolIdx uint64, randTok string) string {
++	if !HasAuthTemplate(s) {
++		return s
++	}
++	if strings.Contains(s, "__SEQ__") {
++		s = strings.ReplaceAll(s, "__SEQ__", strconv.FormatUint(seq, 10))
++	}
++	if strings.Contains(s, "__RAND__") {
++		s = strings.ReplaceAll(s, "__RAND__", randTok)
++	}
++	if strings.Contains(s, "__RUN__") {
++		s = strings.ReplaceAll(s, "__RUN__", authRunToken)
++	}
++	if strings.Contains(s, "__POOL_") {
++		s = poolTokenRe.ReplaceAllStringFunc(s, func(match string) string {
++			sub := poolTokenRe.FindStringSubmatch(match)
++			if len(sub) != 2 {
++				return match
++			}
++			n, err := strconv.ParseUint(sub[1], 10, 64)
++			if err != nil || n < 1 || n > 1024 {
++				return match
++			}
++			return strconv.FormatUint(poolIdx%n, 10)
++		})
++	}
++	return s
++}
++
++// ExpandAuth expands Tor stream-isolation placeholders (__SEQ__, __RAND__,
++// __RUN__, __POOL_N__) in a proxy username/password pair. Ordinary credentials
++// without placeholders are returned unchanged.
++func ExpandAuth(user, pass string) (string, string) {
++	if !HasAuthTemplate(user) && !HasAuthTemplate(pass) {
++		return user, pass
++	}
++	var seq, poolIdx uint64
++	if strings.Contains(user, "__SEQ__") || strings.Contains(pass, "__SEQ__") {
++		seq = authSeqCounter.Add(1)
++	}
++	if strings.Contains(user, "__POOL_") || strings.Contains(pass, "__POOL_") {
++		poolIdx = authPoolCounter.Add(1) - 1
++	}
++	var randTok string
++	if strings.Contains(user, "__RAND__") || strings.Contains(pass, "__RAND__") {
++		randTok = randomHex(8)
++	}
++	return expandAuthString(user, seq, poolIdx, randTok), expandAuthString(pass, seq, poolIdx, randTok)
++}
++
++// ExpandProxyURL returns a shallow copy of u with proxy User/Password templates expanded.
++// If u is nil or contains no placeholders, u is returned unchanged.
++func ExpandProxyURL(u *url.URL) *url.URL {
++	if u == nil || u.User == nil {
++		return u
++	}
++	user := u.User.Username()
++	pass, hasPass := u.User.Password()
++	if !HasAuthTemplate(user) && !HasAuthTemplate(pass) {
++		return u
++	}
++	newUser, newPass := ExpandAuth(user, pass)
++	cp := *u
++	if hasPass {
++		cp.User = url.UserPassword(newUser, newPass)
++	} else {
++		cp.User = url.User(newUser)
++	}
++	return &cp
++}
+diff --git a/lib/proxy/auth_template_test.go b/lib/proxy/auth_template_test.go
+new file mode 100644
+index 0000000..1a989a8
+--- /dev/null
++++ b/lib/proxy/auth_template_test.go
+@@ -0,0 +1,58 @@
++package proxy
++
++import (
++	"net/url"
++	"strings"
++	"testing"
++
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++)
++
++func TestExpandAuthNoOp(t *testing.T) {
++	u, p := ExpandAuth("alice", "s3cr3t")
++	assert.Equal(t, "alice", u)
++	assert.Equal(t, "s3cr3t", p)
++	assert.False(t, HasAuthTemplate("alice"))
++}
++
++func TestExpandAuthPlaceholders(t *testing.T) {
++	u1, p1 := ExpandAuth("tor-__SEQ__", "r-__RAND__-__RUN__")
++	u2, p2 := ExpandAuth("tor-__SEQ__", "r-__RAND__-__RUN__")
++	assert.NotEqual(t, u1, u2)
++	assert.NotEqual(t, p1, p2)
++	assert.True(t, strings.HasPrefix(u1, "tor-"))
++	assert.Equal(t, strings.Split(p1, "-")[2], strings.Split(p2, "-")[2], "__RUN__ must stay constant within process")
++
++	seen := map[string]bool{}
++	for i := 0; i < 8; i++ {
++		su, sp := ExpandAuth("slot-__POOL_4__", "run-__RUN__")
++		seen[su] = true
++		assert.NotContains(t, sp, "__RUN__")
++	}
++	assert.Len(t, seen, 4)
++
++	badU, _ := ExpandAuth("x-__POOL_0__-__POOL_9999__", "p")
++	assert.Equal(t, "x-__POOL_0__-__POOL_9999__", badU)
++}
++
++func TestExpandProxyURL(t *testing.T) {
++	raw := "socks5h://u__POOL_3__:p__RAND__@10.137.0.11:9150"
++	parsed, err := url.Parse(raw)
++	require.NoError(t, err)
++
++	e1 := ExpandProxyURL(parsed)
++	e2 := ExpandProxyURL(parsed)
++	require.NotNil(t, e1.User)
++	require.NotNil(t, e2.User)
++	assert.NotEqual(t, e1.User.Username(), e2.User.Username())
++	p1, ok1 := e1.User.Password()
++	p2, ok2 := e2.User.Password()
++	assert.True(t, ok1 && ok2)
++	assert.NotEqual(t, p1, p2)
++	assert.Equal(t, "10.137.0.11:9150", e1.Host)
++
++	plain, err := url.Parse("socks5h://static:pw@10.137.0.11:9050")
++	require.NoError(t, err)
++	assert.Same(t, plain, ExpandProxyURL(plain))
++}
+diff --git a/lib/proxy/http.go b/lib/proxy/http.go
+index 96ec94c..8b61d53 100644
+--- a/lib/proxy/http.go
++++ b/lib/proxy/http.go
+@@ -77,6 +77,7 @@ func HTTPConnectDial(network, addr string, proxyURL *url.URL, proxyDialer proxy.
+ 	}
+ 
+ 	// send CONNECT
++	proxyURL = ExpandProxyURL(proxyURL)
+ 	user := proxyURL.User
+ 	if user != nil {
+ 		// Use the decoded user name and password - user.String() would
+diff --git a/lib/proxy/socks.go b/lib/proxy/socks.go
+index 1f8e3c4..88cc694 100644
+--- a/lib/proxy/socks.go
++++ b/lib/proxy/socks.go
+@@ -29,6 +29,7 @@ func SOCKS5Dial(network, addr, socks5Proxy string, proxyDialer proxy.Dialer) (ne
+ 		if len(proxyCreds) == 2 {
+ 			proxyAuth.Password = proxyCreds[1]
+ 		}
++		proxyAuth.User, proxyAuth.Password = ExpandAuth(proxyAuth.User, proxyAuth.Password)
+ 		proxyAddress = credsAndHost[1]
+ 	} else {
+ 		proxyAddress = credsAndHost[0]

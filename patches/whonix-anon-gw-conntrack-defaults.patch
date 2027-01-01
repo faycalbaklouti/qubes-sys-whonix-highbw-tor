@@ -1,0 +1,49 @@
+diff --git a/etc/modprobe.d/30_anon-gw-conntrack.conf b/etc/modprobe.d/30_anon-gw-conntrack.conf
+new file mode 100644
+index 0000000..79046dd
+--- /dev/null
++++ b/etc/modprobe.d/30_anon-gw-conntrack.conf
+@@ -0,0 +1,11 @@
++## Copyright (C) 2027 Contributors
++## See the file COPYING for copying conditions.
++
++## Pre-size the netfilter conntrack hash table at module load time.
++## On Qubes-Whonix, sys-whonix boots with 500 MiB initial RAM before Xen
++## ballooning expands it, causing Linux to default hashsize and
++## nf_conntrack_max to 3584. Under concurrent multi-circuit workloads this
++## causes "nf_conntrack: table full, dropping packet", libevent EPERM on
++## DNSPort replies, and TransPort SO_ORIGINAL_DST ENOENT failures.
++## hashsize=16384 sets nf_conntrack_max=65536 with a 4:1 chain ratio.
++options nf_conntrack hashsize=16384
+diff --git a/etc/modules-load.d/30_anon-gw-conntrack.conf b/etc/modules-load.d/30_anon-gw-conntrack.conf
+new file mode 100644
+index 0000000..df34f50
+--- /dev/null
++++ b/etc/modules-load.d/30_anon-gw-conntrack.conf
+@@ -0,0 +1,3 @@
++## Ensure nf_conntrack is loaded before systemd-sysctl applies
++## /etc/sysctl.d/anonymizer-config-gateway.conf.
++nf_conntrack
+diff --git a/etc/sysctl.d/anonymizer-config-gateway.conf b/etc/sysctl.d/anonymizer-config-gateway.conf
+index 648af0f..ed32ef2 100644
+--- a/etc/sysctl.d/anonymizer-config-gateway.conf
++++ b/etc/sysctl.d/anonymizer-config-gateway.conf
+@@ -34,3 +34,18 @@ net.ipv6.conf.all.forwarding = 0
+ ## cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+ ## which should return 0.
+ net.ipv6.conf.all.disable_ipv6 = 0
++
++#### meta start
++#### project Whonix
++#### category networking
++#### gateway_only yes
++#### description
++## Conntrack and SYN backlog headroom for Qubes-Whonix gateways that boot
++## with low initial memory before Xen ballooning. Raises nf_conntrack_udp_timeout
++## above Tor's 60s circuit build timeout so slow DNSPort replies are not
++## rejected as ct state invalid (EPERM) by whonix-firewall.
++#### meta end
++
++net.netfilter.nf_conntrack_max = 65536
++net.netfilter.nf_conntrack_udp_timeout = 120
++net.ipv4.tcp_max_syn_backlog = 4096
