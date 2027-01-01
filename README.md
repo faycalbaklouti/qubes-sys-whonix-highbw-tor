@@ -108,6 +108,14 @@ Testing stock Qubes OS 4.3.2 + Whonix 18 reproduced **five** interacting bottlen
 - `docs/privacy-analysis.md` - Classification of upstream-safe Whonix defaults vs opt-in drop-ins vs unsafe settings to avoid.
 - `benchmarks/bare-metal-qubes-4.3.2/` - Raw scrubbed JSON captures from every bare-metal run.
 
+## Upstream Bug Reports Submitted
+
+- `Whonix/anon-ws-disable-stacked-tor#12` — https://github.com/Whonix/anon-ws-disable-stacked-tor/issues/12 (Local SOCKS forwarders reset connections after 169 concurrent connections)
+- `Whonix/whonix-firewall#24` — https://github.com/Whonix/whonix-firewall/issues/24 (Tor logs `EPERM` when sending delayed DNS replies on Qubes-Whonix due to `sk_uid=0` + `NON_TOR_GATEWAY=""`)
+- `Whonix/anon-gw-anonymizer-config#12` — https://github.com/Whonix/anon-gw-anonymizer-config/issues/12 (Qubes `sys-whonix` boots with `nf_conntrack_max=3584` and 30s UDP timeout)
+- `rclone/rclone#10855` — https://github.com/rclone/rclone/issues/10855 (`backend/sftp`: multi-thread range downloads read up to 6.85x more bytes than the file size via unbounded `sftpFile.WriteTo`)
+- Existing upstream Tor issue: `tpo/core/tor#40547` — https://gitlab.torproject.org/tpo/core/tor/-/issues/40547 (`choose_good_exit_server_general()` cubic CPU spin under concurrent stream bursts)
+
 ## Quick Start (Inside `anon-whonix`, Unmodified Stock Tor)
 
 ### 1. Unmodified `rclone` (including Debian 13 / Whonix 18 `rclone 1.60.1`) via `tor-socks-mux.py`
